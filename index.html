@@ -220,6 +220,7 @@
       display: flex;
       flex-direction: column;
       gap: 5px;
+      transition: transform 0.12s ease, box-shadow 0.12s ease, border-color 0.12s ease;
     }
 
     .row-card.is-done {
@@ -227,10 +228,45 @@
       background: #f8fafc;
     }
 
+    .row-card.is-dragging {
+      opacity: 0.65;
+      border-color: var(--primary);
+      box-shadow: 0 6px 16px rgba(29, 78, 216, 0.18);
+      background: #eff6ff;
+    }
+
+    .row-card.drag-over {
+      border-top: 3px solid var(--primary);
+    }
+
     .row-main {
       display: flex;
       align-items: center;
       gap: 6px;
+    }
+
+    .drag-handle {
+      flex: 0 0 26px;
+      width: 26px;
+      height: 32px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 6px;
+      color: #64748b;
+      background: #f1f5f9;
+      border: 1px solid #e2e8f0;
+      font-size: 14px;
+      line-height: 1;
+      cursor: grab;
+      user-select: none;
+      touch-action: none;
+    }
+
+    .drag-handle:active {
+      cursor: grabbing;
+      background: #dbeafe;
+      color: var(--primary);
     }
 
     .prio-select {
@@ -296,12 +332,17 @@
       color: #0369a1;
     }
 
+    .badge.small {
+      background: #dbeafe;
+      color: #1d4ed8;
+    }
+
     .row-actions {
       display: flex;
       align-items: center;
       gap: 5px;
       flex-wrap: wrap;
-      padding-left: 54px;
+      padding-left: 86px;
     }
 
     .color-select, .strike-select {
@@ -326,7 +367,7 @@
       border-top: 1px dashed var(--border);
       padding-top: 6px;
       display: none;
-      padding-left: 54px;
+      padding-left: 86px;
     }
 
     .note-box.open {
@@ -637,9 +678,10 @@
 
     <div class="toolbar">
       <select id="sortModeSelect" aria-label="排序方式">
-        <option value="addr">排序：依路名排序</option>
-        <option value="undoneFirst">排序：未完成在前</option>
-        <option value="priority">排序：1,2,3 標註優先</option>
+        <option value="addr">排序：依路名（小單在後）</option>
+        <option value="undoneFirst">排序：未完成在前（小單在後）</option>
+        <option value="priority">排序：1,2,3 優先（小單在後）</option>
+        <option value="manual">排序：自訂拖曳順序</option>
       </select>
       <button id="clearOrderBtn" type="button" class="mini-btn">清除標註</button>
     </div>
@@ -795,6 +837,7 @@
     };
 
     let newSelectedColor = COLORS[0].value;
+    let draggingId = null;
 
     function cloneRules(src) {
       return JSON.parse(JSON.stringify(src));
@@ -878,6 +921,16 @@
       return [address, items, note].some(v => String(v || '').includes('小單'));
     }
 
+    function isSmallOrderRecord(r) {
+      return isSmallOrder(r.address, r.items, r.note);
+    }
+
+    function getSortGroupRank(r) {
+      if (r.isManual) return 2;
+      if (isSmallOrderRecord(r)) return 1;
+      return 0;
+    }
+
     function normalizeRow(row, idx) {
       const date = String(row['清運日期'] ?? row['日期'] ?? row[0] ?? '').trim();
       const name = String(row['姓名'] ?? row[1] ?? '').trim();
@@ -956,11 +1009,15 @@
 
     function sortRecords(list, mode = state.sortMode) {
       const arr = list.slice();
+      if (mode === 'manual') {
+        arr.sort((a, b) => (Number(a.rawIndex) || 0) - (Number(b.rawIndex) || 0));
+        return arr;
+      }
       arr.sort((a, b) => {
-        const manA = a.isManual ? 1 : 0;
-        const manB = b.isManual ? 1 : 0;
-        if (manA !== manB) return manA - manB;
-        if (manA === 1 && manB === 1) return a.rawIndex - b.rawIndex;
+        const rankA = getSortGroupRank(a);
+        const rankB = getSortGroupRank(b);
+        if (rankA !== rankB) return rankA - rankB;
+        if (rankA === 2 && rankB === 2) return (Number(a.rawIndex) || 0) - (Number(b.rawIndex) || 0);
         if (mode === 'priority') {
           const pa = Number(a.priority), pb = Number(b.priority);
           const hasA = a.priority !== '' && !Number.isNaN(pa);
@@ -973,7 +1030,7 @@
         if (mode === 'undoneFirst') {
           return Number(a.done) - Number(b.done) || a.address.localeCompare(b.address, 'zh-Hant');
         }
-        return a.address.localeCompare(b.address, 'zh-Hant') || a.rawIndex - b.rawIndex;
+        return a.address.localeCompare(b.address, 'zh-Hant') || (Number(a.rawIndex) || 0) - (Number(b.rawIndex) || 0);
       });
       return arr;
     }
@@ -984,6 +1041,36 @@
         return r.manualZone === state.activeZone || r.zones.includes(state.activeZone);
       });
       return sortRecords(list);
+    }
+
+    function reorderVisibleRecords(fromId, toId) {
+      if (!fromId || !toId || fromId === toId) return;
+      const visible = getVisibleRecords();
+      const fromIdx = visible.findIndex(r => r.id === fromId);
+      const toIdx = visible.findIndex(r => r.id === toId);
+      if (fromIdx === -1 || toIdx === -1) return;
+
+      const moved = visible.splice(fromIdx, 1)[0];
+      visible.splice(toIdx, 0, moved);
+
+      // 以目前整個清單的順序作為基準，只重排可見項目佔用的位置
+      const visibleSet = new Set(visible.map(r => r.id));
+      const baseSorted = sortRecords(state.records, state.sortMode);
+      const nextGlobalOrder = [];
+      let vPtr = 0;
+      for (const r of baseSorted) {
+        if (visibleSet.has(r.id)) {
+          nextGlobalOrder.push(visible[vPtr++]);
+        } else {
+          nextGlobalOrder.push(r);
+        }
+      }
+      nextGlobalOrder.forEach((r, idx) => { r.rawIndex = idx; });
+      state.records = nextGlobalOrder;
+      state.sortMode = 'manual';
+      saveState();
+      render();
+      showToast('已更新拖曳順序');
     }
 
     function escapeHtml(s) {
@@ -1029,14 +1116,16 @@
         const isNoteOpen = state.noteOpenIds.includes(r.id);
         const hasNote = Boolean(String(r.note || '').trim());
         const isMulti = r.zones.length > 1;
+        const isSmall = isSmallOrderRecord(r);
         const telHref = r.phone ? `tel:${r.phone.replace(/[^0-9+]/g, '')}` : '';
         const color = r.color || COLORS[0].value;
         const strikeColor = r.strikeColor || STRIKE_COLORS[0].value;
         const mapUrl = getMapUrl(r.address);
         const currentPrio = r.priority === '' || r.priority === null || r.priority === undefined ? '' : String(r.priority);
         return `
-          <div class="row-card ${r.done ? 'is-done' : ''}" data-id="${r.id}">
+          <div class="row-card ${r.done ? 'is-done' : ''}" data-id="${r.id}" draggable="true">
             <div class="row-main">
+              <span class="drag-handle" title="拖曳調整順序" aria-label="拖曳調整順序">☰</span>
               <select class="prio-select" data-action="prio" aria-label="優先順序">
                 <option value="" ${currentPrio === '' ? 'selected' : ''}>序</option>
                 ${PRIO_OPTIONS.map(n => `<option value="${n}" ${currentPrio === String(n) ? 'selected' : ''}>${n}</option>`).join('')}
@@ -1044,6 +1133,7 @@
               <div class="addr-col">
                 <a class="addr" href="${mapUrl}" target="_blank" rel="noopener noreferrer" title="點我開啟 Google 地圖" style="color:${escapeHtml(color)};text-decoration-color:${escapeHtml(strikeColor)}">${escapeHtml(r.address)}</a>
                 <span class="badge">${escapeHtml(r.manualZone || r.zones[0])}</span>
+                ${isSmall ? `<span class="badge small">小單</span>` : ''}
                 ${r.isManual ? `<span class="badge manual">手動</span>` : ''}
                 ${isMulti ? `<span class="badge multi">雙區</span>` : ''}
               </div>
@@ -1182,6 +1272,97 @@
       renderList();
       document.getElementById('printSheet').innerHTML = buildPrintMarkup();
     }
+
+    // 桌面版拖曳排序事件
+    const recordListEl = document.getElementById('recordList');
+    recordListEl.addEventListener('dragstart', (e) => {
+      const card = e.target.closest('.row-card');
+      if (!card) return;
+      draggingId = card.getAttribute('data-id');
+      card.classList.add('is-dragging');
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', draggingId);
+    });
+
+    recordListEl.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      const card = e.target.closest('.row-card');
+      recordListEl.querySelectorAll('.drag-over').forEach(el => el.classList.remove('drag-over'));
+      if (card && card.getAttribute('data-id') !== draggingId) {
+        card.classList.add('drag-over');
+      }
+    });
+
+    recordListEl.addEventListener('dragleave', (e) => {
+      const card = e.target.closest('.row-card');
+      if (card) card.classList.remove('drag-over');
+    });
+
+    recordListEl.addEventListener('drop', (e) => {
+      e.preventDefault();
+      const targetCard = e.target.closest('.row-card');
+      recordListEl.querySelectorAll('.drag-over, .is-dragging').forEach(el => {
+        el.classList.remove('drag-over', 'is-dragging');
+      });
+      if (!targetCard || !draggingId) return;
+      const toId = targetCard.getAttribute('data-id');
+      const fromId = draggingId;
+      draggingId = null;
+      reorderVisibleRecords(fromId, toId);
+    });
+
+    recordListEl.addEventListener('dragend', () => {
+      draggingId = null;
+      recordListEl.querySelectorAll('.drag-over, .is-dragging').forEach(el => {
+        el.classList.remove('drag-over', 'is-dragging');
+      });
+    });
+
+    // 手機觸控拖曳排序事件（僅限拖曳把手 ☰）
+    let touchDragId = null;
+    let touchTargetId = null;
+
+    recordListEl.addEventListener('touchstart', (e) => {
+      const handle = e.target.closest('.drag-handle');
+      if (!handle) return;
+      const card = handle.closest('.row-card');
+      if (!card) return;
+      touchDragId = card.getAttribute('data-id');
+      touchTargetId = touchDragId;
+      card.classList.add('is-dragging');
+    }, { passive: true });
+
+    recordListEl.addEventListener('touchmove', (e) => {
+      if (!touchDragId) return;
+      e.preventDefault();
+      const touch = e.touches[0];
+      const el = document.elementFromPoint(touch.clientX, touch.clientY);
+      const targetCard = el ? el.closest('.row-card') : null;
+      recordListEl.querySelectorAll('.drag-over').forEach(c => c.classList.remove('drag-over'));
+      if (targetCard) {
+        const tid = targetCard.getAttribute('data-id');
+        if (tid !== touchDragId) {
+          targetCard.classList.add('drag-over');
+          touchTargetId = tid;
+        } else {
+          touchTargetId = touchDragId;
+        }
+      }
+    }, { passive: false });
+
+    recordListEl.addEventListener('touchend', () => {
+      if (!touchDragId) return;
+      recordListEl.querySelectorAll('.drag-over, .is-dragging').forEach(c => {
+        c.classList.remove('drag-over', 'is-dragging');
+      });
+      const fromId = touchDragId;
+      const toId = touchTargetId;
+      touchDragId = null;
+      touchTargetId = null;
+      if (fromId && toId && fromId !== toId) {
+        reorderVisibleRecords(fromId, toId);
+      }
+    });
 
     document.getElementById('excelInput').addEventListener('change', async (e) => {
       const file = e.target.files?.[0];
@@ -1349,7 +1530,7 @@
       render();
     });
 
-    document.getElementById('recordList').addEventListener('input', (e) => {
+    recordListEl.addEventListener('input', (e) => {
       if (e.target.getAttribute('data-action') !== 'quickNote') return;
       const card = e.target.closest('.row-card');
       if (!card) return;
@@ -1362,7 +1543,7 @@
       document.getElementById('printSheet').innerHTML = buildPrintMarkup();
     });
 
-    document.getElementById('recordList').addEventListener('click', (e) => {
+    recordListEl.addEventListener('click', (e) => {
       const card = e.target.closest('.row-card');
       if (!card) return;
       const rec = state.records.find(r => r.id === card.getAttribute('data-id'));
@@ -1389,7 +1570,7 @@
       }
     });
 
-    document.getElementById('recordList').addEventListener('change', (e) => {
+    recordListEl.addEventListener('change', (e) => {
       const card = e.target.closest('.row-card');
       if (!card) return;
       const rec = state.records.find(r => r.id === card.getAttribute('data-id'));
