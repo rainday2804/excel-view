@@ -800,6 +800,18 @@
       return JSON.parse(JSON.stringify(src));
     }
 
+    function getTodayIsoDate() {
+      const now = new Date();
+      const y = now.getFullYear();
+      const m = String(now.getMonth() + 1).padStart(2, '0');
+      const d = String(now.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+
+    function getPrintTitle() {
+      return `清運路線表_${getTodayIsoDate()}`;
+    }
+
     function showToast(msg) {
       const el = document.getElementById('toast');
       el.textContent = msg;
@@ -943,11 +955,7 @@
         const manA = a.isManual ? 1 : 0;
         const manB = b.isManual ? 1 : 0;
         if (manA !== manB) return manA - manB;
-
-        if (manA === 1 && manB === 1) {
-          return a.rawIndex - b.rawIndex;
-        }
-
+        if (manA === 1 && manB === 1) return a.rawIndex - b.rawIndex;
         if (mode === 'priority') {
           const pa = Number(a.priority), pb = Number(b.priority);
           const hasA = a.priority !== '' && !Number.isNaN(pa);
@@ -1070,7 +1078,7 @@
     }
 
     function buildPrintMarkup() {
-      const today = new Date().toLocaleDateString('zh-TW');
+      const today = getTodayIsoDate();
       const fileLabel = state.sourceFileName ? ` · ${state.sourceFileName}` : '';
       const colsHtml = PRINT_ZONES.map(pz => {
         const items = sortRecords(
@@ -1114,11 +1122,12 @@
 
     function buildStandalonePrintHtml() {
       const body = buildPrintMarkup();
+      const docTitle = escapeHtml(getPrintTitle());
       return `<!DOCTYPE html>
 <html lang="zh-Hant">
 <head>
   <meta charset="UTF-8" />
-  <title>清運路線表（A4 橫向 3 欄）</title>
+  <title>${docTitle}</title>
   <style>
     @page { size: A4 landscape; margin: 8mm; }
     body { font-family: "Noto Sans TC", sans-serif; margin: 0; padding: 8mm; color: #161b22; }
@@ -1262,10 +1271,17 @@
         showToast('內嵌框無法直接列印，請改按「開新分頁列印」');
         return;
       }
+      const prevTitle = document.title;
+      document.title = getPrintTitle();
+      const restoreTitle = () => { document.title = prevTitle; };
+      window.addEventListener('afterprint', restoreTitle, { once: true });
       try {
         window.print();
       } catch (err) {
+        restoreTitle();
         showToast('已改開預覽，請按「開新分頁列印」');
+      } finally {
+        setTimeout(restoreTitle, 1500);
       }
     });
 
