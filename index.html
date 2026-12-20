@@ -127,6 +127,12 @@
       color: #fff;
     }
 
+    .file-btn.append {
+      background: #0284c7;
+      border-color: #0284c7;
+      color: #fff;
+    }
+
     button.add-btn {
       background: #334155;
       border-color: #334155;
@@ -619,6 +625,8 @@
       <div class="btn-row">
         <label class="file-btn primary" for="excelInput">匯入 Excel/CSV</label>
         <input id="excelInput" type="file" accept=".xlsx,.xls,.csv" />
+        <label class="file-btn append" for="appendExcelInput">追加 Excel/CSV</label>
+        <input id="appendExcelInput" type="file" accept=".xlsx,.xls,.csv" />
         <button id="openAddBtn" type="button" class="add-btn">新增地址</button>
         <button id="openRulesBtn" type="button">維護頁</button>
         <button id="exportPdfBtn" type="button" class="pdf-btn">匯出 PDF</button>
@@ -900,19 +908,33 @@
       if (Object.values(nextRules).some(arr => arr.length)) state.rules = nextRules;
     }
 
-    function importWorkbookBuffer(buf, fileName = '') {
+    function importWorkbookBuffer(buf, fileName = '', appendMode = false) {
       const wb = XLSX.read(buf, { type: 'array' });
       if (wb.Sheets['維護頁']) parseRulesFromSheet(wb.Sheets['維護頁']);
       const targetSheet = wb.Sheets['清運名冊'] ? '清運名冊' : wb.SheetNames[0];
       const rows = XLSX.utils.sheet_to_json(wb.Sheets[targetSheet], { defval: '' });
       const filtered = rows.filter(r => String(r['清運地點'] ?? r['地址'] ?? r['大型家具地址'] ?? '').trim());
-      state.sourceFileName = fileName || '未命名檔案';
-      state.records = filtered.map((r, i) => normalizeRow(r, i));
-      state.expandedIds = [];
-      state.noteOpenIds = [];
-      saveState();
-      render();
-      showToast(`已匯入 ${state.sourceFileName}（${state.records.length} 筆）`);
+      const nameToUse = fileName || '未命名檔案';
+
+      if (appendMode) {
+        const maxIdx = state.records.reduce((m, r) => Math.max(m, Number(r.rawIndex) || 0), -1);
+        const newRecords = filtered.map((r, i) => normalizeRow(r, maxIdx + 1 + i));
+        state.records = state.records.concat(newRecords);
+        state.sourceFileName = state.sourceFileName
+          ? `${state.sourceFileName}、${nameToUse}`
+          : nameToUse;
+        saveState();
+        render();
+        showToast(`已追加 ${nameToUse}（+${newRecords.length} 筆，共 ${state.records.length} 筆）`);
+      } else {
+        state.sourceFileName = nameToUse;
+        state.records = filtered.map((r, i) => normalizeRow(r, i));
+        state.expandedIds = [];
+        state.noteOpenIds = [];
+        saveState();
+        render();
+        showToast(`已匯入 ${nameToUse}（${state.records.length} 筆）`);
+      }
     }
 
     function sortRecords(list, mode = state.sortMode) {
@@ -1150,7 +1172,14 @@
     document.getElementById('excelInput').addEventListener('change', async (e) => {
       const file = e.target.files?.[0];
       if (!file) return;
-      importWorkbookBuffer(await file.arrayBuffer(), file.name);
+      importWorkbookBuffer(await file.arrayBuffer(), file.name, false);
+      e.target.value = '';
+    });
+
+    document.getElementById('appendExcelInput').addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      importWorkbookBuffer(await file.arrayBuffer(), file.name, true);
       e.target.value = '';
     });
 
