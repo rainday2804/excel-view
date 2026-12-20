@@ -1,0 +1,1372 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>清運分區小幫手（精簡列印版）</title>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+  <style>
+    :root {
+      --bg: #f3f5f8;
+      --card: #ffffff;
+      --text: #161b22;
+      --muted: #5c6675;
+      --primary: #1d4ed8;
+      --primary-soft: #e8efff;
+      --ok: #15803d;
+      --ok-soft: #dcfce7;
+      --warn: #a16207;
+      --warn-soft: #fef9c3;
+      --border: #d9e0ea;
+      --radius: 10px;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      min-width: 0;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      max-width: 100%;
+      overflow-x: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", sans-serif;
+      -webkit-text-size-adjust: 100%;
+    }
+
+    .app {
+      width: 100%;
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 8px;
+      overflow-x: hidden;
+    }
+
+    .topbar {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 8px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .topbar-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .title {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 700;
+      line-height: 1.2;
+    }
+
+    .meta-right {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 2px;
+    }
+
+    .stats {
+      font-size: 12px;
+      color: var(--muted);
+      font-weight: 600;
+    }
+
+    .file-name {
+      font-size: 11.5px;
+      color: var(--primary);
+      font-weight: 600;
+      max-width: 320px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    button, select, input, textarea {
+      font: inherit;
+      color: inherit;
+    }
+
+    button, .file-btn {
+      min-height: 36px;
+      padding: 5px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      touch-action: manipulation;
+    }
+
+    button.primary, .file-btn.primary {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #fff;
+    }
+
+    button.add-btn {
+      background: #334155;
+      border-color: #334155;
+      color: #fff;
+    }
+
+    button.pdf-btn {
+      background: #0f766e;
+      border-color: #0f766e;
+      color: #fff;
+    }
+
+    button.ok-btn.done {
+      background: var(--ok-soft);
+      border-color: var(--ok);
+      color: var(--ok);
+    }
+
+    button.note-btn.has-note,
+    button.note-btn.active {
+      background: var(--primary-soft);
+      border-color: var(--primary);
+      color: var(--primary);
+    }
+
+    input[type="file"] {
+      display: none;
+    }
+
+    .tabs {
+      display: flex;
+      gap: 5px;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      padding: 6px 2px;
+      scrollbar-width: thin;
+    }
+
+    .tab {
+      flex: 0 0 auto;
+      min-height: 34px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      font-size: 12.5px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .tab.active {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #fff;
+    }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+      margin-bottom: 6px;
+    }
+
+    .toolbar select {
+      min-height: 34px;
+      padding: 4px 8px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      font-size: 12.5px;
+    }
+
+    .list {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .row-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 7px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .row-card.is-done {
+      opacity: 0.75;
+      background: #f8fafc;
+    }
+
+    .row-main {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .prio-select {
+      flex: 0 0 48px;
+      width: 48px;
+      height: 32px;
+      padding: 2px 2px;
+      border-radius: 6px;
+      border: 1px solid #b8c4d4;
+      background: #f8fafc;
+      text-align: center;
+      text-align-last: center;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--primary);
+      cursor: pointer;
+    }
+
+    .addr-col {
+      flex: 1 1 auto;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-wrap: wrap;
+    }
+
+    .addr {
+      font-size: 14px;
+      font-weight: 700;
+      line-height: 1.25;
+      overflow-wrap: anywhere;
+      text-decoration: none;
+      cursor: pointer;
+    }
+
+    .addr:hover {
+      text-decoration: underline;
+    }
+
+    .row-card.is-done .addr {
+      text-decoration: line-through;
+      text-decoration-thickness: 2px;
+    }
+
+    .badge {
+      font-size: 10px;
+      font-weight: 700;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: #eef2f7;
+      color: #334155;
+      white-space: nowrap;
+    }
+
+    .badge.multi {
+      background: var(--warn-soft);
+      color: var(--warn);
+    }
+
+    .badge.manual {
+      background: #e0f2fe;
+      color: #0369a1;
+    }
+
+    .row-actions {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-wrap: wrap;
+      padding-left: 54px;
+    }
+
+    .color-select, .strike-select {
+      height: 30px;
+      padding: 0 5px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: #fff;
+      font-size: 11.5px;
+      cursor: pointer;
+    }
+
+    .mini-btn {
+      flex: 0 0 auto;
+      min-height: 30px;
+      padding: 2px 9px;
+      border-radius: 6px;
+      font-size: 12px;
+    }
+
+    .note-box {
+      border-top: 1px dashed var(--border);
+      padding-top: 6px;
+      display: none;
+      padding-left: 54px;
+    }
+
+    .note-box.open {
+      display: block;
+    }
+
+    .quick-note-input {
+      width: 100%;
+      height: 32px;
+      padding: 4px 8px;
+      border-radius: 6px;
+      border: 1px solid #cbd5e1;
+      background: #f8fafc;
+      font-size: 12.5px;
+    }
+
+    .quick-note-input:focus {
+      outline: none;
+      border-color: var(--primary);
+      background: #fff;
+    }
+
+    .details {
+      border-top: 1px dashed var(--border);
+      padding-top: 6px;
+      font-size: 12.5px;
+      color: var(--muted);
+      display: none;
+      flex-direction: column;
+      gap: 4px;
+      overflow-wrap: anywhere;
+    }
+
+    .details.open {
+      display: flex;
+    }
+
+    .details-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .tel-link {
+      color: var(--primary);
+      font-weight: 700;
+      text-decoration: none;
+    }
+
+    .empty {
+      text-align: center;
+      padding: 24px 12px;
+      background: var(--card);
+      border: 1px dashed var(--border);
+      border-radius: var(--radius);
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.5);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 12px;
+      z-index: 999;
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .modal {
+      width: min(94vw, 560px);
+      max-height: 85dvh;
+      background: var(--card);
+      border-radius: var(--radius);
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      overflow-y: auto;
+    }
+
+    .modal h3 {
+      margin: 0;
+      font-size: 16px;
+    }
+
+    .field-group {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .field-group input,
+    .field-group select,
+    .field-group textarea {
+      min-height: 36px;
+      padding: 6px 8px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #fff;
+      font-weight: 400;
+    }
+
+    .swatch-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .swatch-btn {
+      min-height: 30px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 12px;
+      border: 2px solid transparent;
+    }
+
+    .swatch-btn.selected {
+      border-color: #0f172a;
+      box-shadow: 0 0 0 1px #fff inset;
+    }
+
+    textarea.code-area {
+      width: 100%;
+      min-height: 80px;
+      padding: 8px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      font-size: 12.5px;
+      resize: vertical;
+    }
+
+    .rule-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 8px;
+    }
+
+    .toast {
+      position: fixed;
+      bottom: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #0f172a;
+      color: #fff;
+      padding: 7px 14px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 600;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease;
+      z-index: 1000;
+      max-width: 92vw;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .toast.show {
+      opacity: 1;
+    }
+
+    .print-sheet {
+      display: none;
+    }
+
+    .print-title {
+      font-size: 13pt;
+      font-weight: 700;
+      margin: 0 0 6px 0;
+    }
+
+    .print-cols {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      align-items: start;
+    }
+
+    .print-col {
+      border: 1px solid #475569;
+      border-radius: 4px;
+      padding: 6px;
+      break-inside: avoid;
+    }
+
+    .print-col-head {
+      font-size: 11pt;
+      font-weight: 700;
+      padding: 3px 6px;
+      margin-bottom: 5px;
+      background: #e2e8f0;
+      border-radius: 3px;
+    }
+
+    .print-item {
+      font-size: 9.5pt;
+      line-height: 1.35;
+      padding: 3px 2px;
+      border-bottom: 1px dashed #cbd5e1;
+      word-break: break-word;
+      font-weight: 600;
+    }
+
+    .print-item:last-child {
+      border-bottom: none;
+    }
+
+    .print-prio {
+      display: inline-block;
+      min-width: 18px;
+      text-align: center;
+      font-weight: 700;
+      margin-right: 4px;
+      border: 1px solid #64748b;
+      border-radius: 2px;
+      padding: 0 2px;
+      color: #161b22;
+    }
+
+    .print-note-inline {
+      display: block;
+      font-size: 8.5pt;
+      color: #475569;
+      font-weight: 400;
+      padding-left: 24px;
+    }
+
+    .print-done {
+      text-decoration: line-through;
+      text-decoration-thickness: 2px;
+      opacity: 0.72;
+    }
+
+    .print-note-box {
+      margin-top: 8px;
+      border: 1px solid #475569;
+      border-radius: 4px;
+      padding: 6px 8px;
+      background: #f8fafc;
+      break-inside: avoid;
+    }
+
+    .print-note-head {
+      font-size: 10pt;
+      font-weight: 700;
+      margin-bottom: 3px;
+    }
+
+    .print-note-content {
+      font-size: 9.5pt;
+      line-height: 1.4;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    @page {
+      size: A4 landscape;
+      margin: 8mm;
+    }
+
+    @media print {
+      body {
+        background: #fff;
+      }
+      .app, .modal-backdrop, .toast {
+        display: none !important;
+      }
+      .print-sheet {
+        display: block !important;
+        width: 100%;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="topbar">
+      <div class="topbar-head">
+        <h1 class="title">清運分區小幫手</h1>
+        <div class="meta-right">
+          <div class="stats" id="statsText">共 0 筆 · 已完成 0</div>
+          <div class="file-name" id="fileNameText">尚未匯入檔案</div>
+        </div>
+      </div>
+      <div class="btn-row">
+        <label class="file-btn primary" for="excelInput">匯入 Excel/CSV</label>
+        <input id="excelInput" type="file" accept=".xlsx,.xls,.csv" />
+        <button id="openAddBtn" type="button" class="add-btn">新增地址</button>
+        <button id="openRulesBtn" type="button">維護頁</button>
+        <button id="exportPdfBtn" type="button" class="pdf-btn">匯出 PDF</button>
+      </div>
+    </div>
+
+    <div class="tabs" id="zoneTabs"></div>
+
+    <div class="toolbar">
+      <select id="sortModeSelect" aria-label="排序方式">
+        <option value="addr">排序：依路名排序</option>
+        <option value="undoneFirst">排序：未完成在前</option>
+        <option value="priority">排序：1,2,3 標註優先</option>
+      </select>
+      <button id="clearOrderBtn" type="button" class="mini-btn">清除標註</button>
+    </div>
+
+    <div class="list" id="recordList"></div>
+  </div>
+
+  <!-- 手動新增地址 Modal -->
+  <div class="modal-backdrop" id="addModal">
+    <div class="modal">
+      <h3>手動新增地址（一律排在最下面）</h3>
+      <div class="field-group">
+        <label for="newAddrInput">地址（必填）</label>
+        <input id="newAddrInput" type="text" placeholder="例如：樟樹一路 12 號" />
+      </div>
+      <div class="field-group">
+        <label for="newZoneSelect">分區</label>
+        <select id="newZoneSelect">
+          <option value="AUTO">自動依規則分區</option>
+          <option value="367">367</option>
+          <option value="62">62</option>
+          <option value="康寧區">康寧區</option>
+          <option value="橫科區">橫科區</option>
+          <option value="未分類">未分類</option>
+        </select>
+      </div>
+      <div class="field-group">
+        <span>文字顏色</span>
+        <div class="swatch-row" id="newColorSwatches"></div>
+      </div>
+      <div class="field-group">
+        <label for="newPrioInput">標註順序（選填）</label>
+        <select id="newPrioInput">
+          <option value="">不標註</option>
+          <option value="1">1</option>
+          <option value="2">2</option>
+          <option value="3">3</option>
+          <option value="4">4</option>
+          <option value="5">5</option>
+          <option value="6">6</option>
+          <option value="7">7</option>
+          <option value="8">8</option>
+          <option value="9">9</option>
+          <option value="10">10</option>
+        </select>
+      </div>
+      <div class="field-group">
+        <label for="newItemsInput">內容物（選填）</label>
+        <input id="newItemsInput" type="text" placeholder="例如：沙發、電風扇" />
+      </div>
+      <div class="btn-row">
+        <button id="confirmAddBtn" type="button" class="primary">加入清單</button>
+        <button type="button" data-close="addModal">取消</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 維護頁規則 Modal -->
+  <div class="modal-backdrop" id="rulesModal">
+    <div class="modal">
+      <h3>維護頁分區規則（每行一條關鍵字或正則）</h3>
+      <div class="rule-grid" id="rulesForm"></div>
+      <div class="btn-row">
+        <button id="saveRulesBtn" type="button" class="primary">儲存並重新分區</button>
+        <button id="resetRulesBtn" type="button">還原預設</button>
+        <button type="button" data-close="rulesModal">關閉</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 匯出 PDF 前備註與預覽 Modal -->
+  <div class="modal-backdrop" id="printFallbackModal">
+    <div class="modal" style="width: min(96vw, 900px);">
+      <h3>匯出 PDF 前備註（會顯示在 3 區下方）</h3>
+      <div class="field-group">
+        <label for="pdfNoteInput">備註內容</label>
+        <textarea id="pdfNoteInput" class="code-area" style="min-height:68px;" placeholder="例如：今天下午 2 點先清大型床墊、中興路注意施工"></textarea>
+      </div>
+      <div id="fallbackPrintBody" style="background:#fff;padding:8px;border:1px solid var(--border);border-radius:8px;overflow-x:auto;"></div>
+      <div class="btn-row">
+        <button id="confirmPrintBtn" type="button" class="pdf-btn">直接列印 / 存 PDF</button>
+        <button id="openPrintTabBtn" type="button" class="primary">開新分頁列印</button>
+        <button type="button" data-close="printFallbackModal">關閉</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 列印 / 匯出 PDF 3 欄版面 -->
+  <div class="print-sheet" id="printSheet"></div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const STORAGE_KEY = 'route_zone_simple_pdf_v9';
+    const ZONES = ['367', '62', '康寧區', '橫科區', '未分類'];
+    const PRINT_ZONES = [
+      { key: '367', label: '367區' },
+      { key: '康寧區', label: '康寧區' },
+      { key: '橫科區', label: '橫科區' }
+    ];
+    const COLORS = [
+      { value: '#161b22', label: '黑' },
+      { value: '#dc2626', label: '紅' },
+      { value: '#1d4ed8', label: '藍' },
+      { value: '#15803d', label: '綠' },
+      { value: '#c2410c', label: '橘' },
+      { value: '#7e22ce', label: '紫' }
+    ];
+    const STRIKE_COLORS = [
+      { value: '#64748b', label: '刪灰' },
+      { value: '#dc2626', label: '刪紅' },
+      { value: '#1d4ed8', label: '刪藍' },
+      { value: '#15803d', label: '刪綠' },
+      { value: '#c2410c', label: '刪橘' },
+      { value: '#7e22ce', label: '刪紫' },
+      { value: '#161b22', label: '刪黑' }
+    ];
+    const PRIO_OPTIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+
+    const DEFAULT_RULES = {
+      '367': [
+        '樟樹一路', '樟樹二路', '工建路', '山光路', '大同路一段', '光復街', '同興路',
+        '中興路[^\\d]*(1|3|5|7|9|11|13|15|17|19|21|23|25|27)(號|巷|弄|之|$|[^0-9])',
+        '中興路[^\\d]*(2|4|6|8|10|12|14|16|18|20|22|24|26|28|30|32|34|36|38|40|42|44|46|48|50|52|54|56|58|60)(號|巷|弄|之|$|[^0-9])',
+        '康寧街885巷'
+      ],
+      '62': [
+        '福德路', '福德一路', '福德二路', '福德三路', '南陽街', '環河路', '吉林街',
+        '同興路', '中興路29號後', '中興路64號後', '中興路'
+      ],
+      '康寧區': [
+        '伯爵街', '翠峰街', '康寧街(?:$|(?:[^8]|8[^8]|88[^5])|885\\d+)',
+        '湖前街', '湖東街', '明峰街', '民族一街', '民族二街', '民族三街',
+        '民族四街', '民族五街', '民族六街', '三民街', '忠一街', '忠二街', '忠三街',
+        '中興路[^\\d]*(228|23[02468]|2[468][02468]|2[579][02468]|[3-9][0-9][02468]|[1-9][0-9]{2,}[02468])(號|巷|弄|之|$|[^0-9])',
+        '中興路[^\\d]*(19[579]|2[0-9][13579]|[3-9][0-9][13579]|[1-9][0-9]{2,}[13579])(號|巷|弄|之|$|[^0-9])'
+      ],
+      '橫科區': [
+        '東勢街', '北勢街', '南勢街', '林森街', '宜興街', '合順街', '國興街',
+        '福山街', '弘道街', '力行街', '橫科路', '民權街一段', '民權街二段'
+      ]
+    };
+
+    let state = {
+      activeZone: 'ALL',
+      sortMode: 'addr',
+      sourceFileName: '',
+      pdfNote: '',
+      expandedIds: [],
+      noteOpenIds: [],
+      rules: cloneRules(DEFAULT_RULES),
+      records: []
+    };
+
+    let newSelectedColor = COLORS[0].value;
+
+    function cloneRules(src) {
+      return JSON.parse(JSON.stringify(src));
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => el.classList.remove('show'), 2400);
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({
+          activeZone: state.activeZone,
+          sortMode: state.sortMode,
+          sourceFileName: state.sourceFileName,
+          pdfNote: state.pdfNote,
+          rules: state.rules,
+          records: state.records
+        }));
+      } catch (e) {}
+    }
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        state = {
+          ...state,
+          ...parsed,
+          sortMode: parsed.sortMode || 'addr',
+          sourceFileName: parsed.sourceFileName || '',
+          pdfNote: parsed.pdfNote || '',
+          noteOpenIds: [],
+          rules: { ...cloneRules(DEFAULT_RULES), ...(parsed.rules || {}) },
+          records: Array.isArray(parsed.records) ? parsed.records : []
+        };
+      } catch (e) {}
+    }
+
+    function matchZones(addr) {
+      const text = String(addr || '');
+      const matched = [];
+      for (const zone of ['367', '62', '康寧區', '橫科區']) {
+        const patterns = (state.rules[zone] || []).filter(Boolean);
+        if (!patterns.length) continue;
+        try {
+          if (new RegExp(patterns.join('|')).test(text)) matched.push(zone);
+        } catch (e) {
+          if (patterns.some(p => text.includes(p))) matched.push(zone);
+        }
+      }
+      return matched.length ? matched : ['未分類'];
+    }
+
+    function reclassifyAll() {
+      state.records.forEach(r => {
+        const m = matchZones(r.address);
+        r.zones = m;
+        if (!r.manualZone || !m.includes(r.manualZone)) r.manualZone = m[0];
+      });
+    }
+
+    function normalizeRow(row, idx) {
+      const date = String(row['清運日期'] ?? row['日期'] ?? row[0] ?? '').trim();
+      const name = String(row['姓名'] ?? row[1] ?? '').trim();
+      const phone = String(row['市話'] ?? row['電話'] ?? row[2] ?? '').replace(/\s+/g, '').trim();
+      const address = String(row['清運地點'] ?? row['大型家具地址'] ?? row['地址'] ?? row[3] ?? '').trim();
+      const items = String(row['內容物1'] ?? row['家具內容'] ?? row['內容物'] ?? row[4] ?? '').trim();
+      const note = String(row['備註2'] ?? row['備註'] ?? row[5] ?? '').trim();
+      const zones = matchZones(address);
+      return {
+        id: `${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 7)}`,
+        date, name, phone, address, items, note,
+        zones,
+        manualZone: zones[0],
+        color: COLORS[0].value,
+        strikeColor: STRIKE_COLORS[0].value,
+        done: false,
+        priority: '',
+        isManual: false,
+        rawIndex: idx
+      };
+    }
+
+    function parseRulesFromSheet(ws) {
+      const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+      if (!rows.length) return;
+      const headers = rows[0].map(h => String(h).trim());
+      const colMap = {};
+      headers.forEach((h, i) => {
+        if (h === '367' || h === '0367') colMap['367'] = i;
+        if (h === '62' || h === '062') colMap['62'] = i;
+        if (h.includes('康寧')) colMap['康寧區'] = i;
+        if (h.includes('橫科')) colMap['橫科區'] = i;
+      });
+      const nextRules = { '367': [], '62': [], '康寧區': [], '橫科區': [] };
+      for (let r = 1; r < rows.length; r++) {
+        for (const z of Object.keys(nextRules)) {
+          const ci = colMap[z];
+          if (ci !== undefined) {
+            const val = String(rows[r][ci] || '').trim();
+            if (val) nextRules[z].push(val);
+          }
+        }
+      }
+      if (Object.values(nextRules).some(arr => arr.length)) state.rules = nextRules;
+    }
+
+    function importWorkbookBuffer(buf, fileName = '') {
+      const wb = XLSX.read(buf, { type: 'array' });
+      if (wb.Sheets['維護頁']) parseRulesFromSheet(wb.Sheets['維護頁']);
+      const targetSheet = wb.Sheets['清運名冊'] ? '清運名冊' : wb.SheetNames[0];
+      const rows = XLSX.utils.sheet_to_json(wb.Sheets[targetSheet], { defval: '' });
+      const filtered = rows.filter(r => String(r['清運地點'] ?? r['地址'] ?? r['大型家具地址'] ?? '').trim());
+      state.sourceFileName = fileName || '未命名檔案';
+      state.records = filtered.map((r, i) => normalizeRow(r, i));
+      state.expandedIds = [];
+      state.noteOpenIds = [];
+      saveState();
+      render();
+      showToast(`已匯入 ${state.sourceFileName}（${state.records.length} 筆）`);
+    }
+
+    function sortRecords(list, mode = state.sortMode) {
+      const arr = list.slice();
+      arr.sort((a, b) => {
+        const manA = a.isManual ? 1 : 0;
+        const manB = b.isManual ? 1 : 0;
+        if (manA !== manB) return manA - manB;
+
+        if (manA === 1 && manB === 1) {
+          return a.rawIndex - b.rawIndex;
+        }
+
+        if (mode === 'priority') {
+          const pa = Number(a.priority), pb = Number(b.priority);
+          const hasA = a.priority !== '' && !Number.isNaN(pa);
+          const hasB = b.priority !== '' && !Number.isNaN(pb);
+          if (hasA && hasB) return pa - pb || a.address.localeCompare(b.address, 'zh-Hant');
+          if (hasA) return -1;
+          if (hasB) return 1;
+          return a.address.localeCompare(b.address, 'zh-Hant');
+        }
+        if (mode === 'undoneFirst') {
+          return Number(a.done) - Number(b.done) || a.address.localeCompare(b.address, 'zh-Hant');
+        }
+        return a.address.localeCompare(b.address, 'zh-Hant') || a.rawIndex - b.rawIndex;
+      });
+      return arr;
+    }
+
+    function getVisibleRecords() {
+      const list = state.records.filter(r => {
+        if (state.activeZone === 'ALL') return true;
+        return r.manualZone === state.activeZone || r.zones.includes(state.activeZone);
+      });
+      return sortRecords(list);
+    }
+
+    function escapeHtml(s) {
+      return String(s ?? '')
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function getMapUrl(addr) {
+      const raw = String(addr || '').trim();
+      const query = /汐止|新北|台北|臺北/.test(raw) ? raw : `新北市汐止區${raw}`;
+      return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+    }
+
+    function renderTabs() {
+      const counts = { ALL: state.records.length };
+      ZONES.forEach(z => counts[z] = 0);
+      state.records.forEach(r => {
+        const z = r.manualZone || r.zones[0] || '未分類';
+        counts[z] = (counts[z] || 0) + 1;
+      });
+      const items = [['ALL', `全部(${counts.ALL || 0})`], ...ZONES.map(z => [z, `${z}(${counts[z] || 0})`])];
+      document.getElementById('zoneTabs').innerHTML = items.map(([k, lbl]) =>
+        `<button type="button" class="tab ${state.activeZone === k ? 'active' : ''}" data-zone="${k}">${lbl}</button>`
+      ).join('');
+    }
+
+    function renderList() {
+      const listEl = document.getElementById('recordList');
+      const visible = getVisibleRecords();
+      const doneCount = state.records.filter(r => r.done).length;
+      document.getElementById('statsText').textContent = `共 ${state.records.length} 筆 · 已完成 ${doneCount}`;
+      document.getElementById('fileNameText').textContent = state.sourceFileName
+        ? `檔案：${state.sourceFileName}`
+        : '尚未匯入檔案';
+
+      if (!visible.length) {
+        listEl.innerHTML = `<div class="empty">尚無資料，請點「匯入 Excel/CSV」或「新增地址」。</div>`;
+        return;
+      }
+
+      listEl.innerHTML = visible.map(r => {
+        const isOpen = state.expandedIds.includes(r.id);
+        const isNoteOpen = state.noteOpenIds.includes(r.id);
+        const hasNote = Boolean(String(r.note || '').trim());
+        const isMulti = r.zones.length > 1;
+        const telHref = r.phone ? `tel:${r.phone.replace(/[^0-9+]/g, '')}` : '';
+        const color = r.color || COLORS[0].value;
+        const strikeColor = r.strikeColor || STRIKE_COLORS[0].value;
+        const mapUrl = getMapUrl(r.address);
+        const currentPrio = r.priority === '' || r.priority === null || r.priority === undefined ? '' : String(r.priority);
+        return `
+          <div class="row-card ${r.done ? 'is-done' : ''}" data-id="${r.id}">
+            <div class="row-main">
+              <select class="prio-select" data-action="prio" aria-label="優先順序">
+                <option value="" ${currentPrio === '' ? 'selected' : ''}>序</option>
+                ${PRIO_OPTIONS.map(n => `<option value="${n}" ${currentPrio === String(n) ? 'selected' : ''}>${n}</option>`).join('')}
+              </select>
+              <div class="addr-col">
+                <a class="addr" href="${mapUrl}" target="_blank" rel="noopener noreferrer" title="點我開啟 Google 地圖" style="color:${escapeHtml(color)};text-decoration-color:${escapeHtml(strikeColor)}">${escapeHtml(r.address)}</a>
+                <span class="badge">${escapeHtml(r.manualZone || r.zones[0])}</span>
+                ${r.isManual ? `<span class="badge manual">手動</span>` : ''}
+                ${isMulti ? `<span class="badge multi">雙區</span>` : ''}
+              </div>
+            </div>
+            <div class="row-actions">
+              <select class="color-select" data-action="color" aria-label="文字顏色" style="color:${escapeHtml(color)}">
+                ${COLORS.map(c => `<option value="${c.value}" ${color === c.value ? 'selected' : ''}>字:${c.label}</option>`).join('')}
+              </select>
+              <select class="strike-select" data-action="strikeColor" aria-label="刪除線顏色" style="color:${escapeHtml(strikeColor)}">
+                ${STRIKE_COLORS.map(c => `<option value="${c.value}" ${strikeColor === c.value ? 'selected' : ''}>${c.label}</option>`).join('')}
+              </select>
+              <button type="button" class="mini-btn ok-btn ${r.done ? 'done' : ''}" data-action="done">OK</button>
+              <button type="button" class="mini-btn" data-action="detail">${isOpen ? '關' : '詳'}</button>
+              <button type="button" class="mini-btn note-btn ${hasNote ? 'has-note' : ''} ${isNoteOpen ? 'active' : ''}" data-action="noteToggle">註</button>
+            </div>
+            <div class="note-box ${isNoteOpen ? 'open' : ''}">
+              <input type="text" class="quick-note-input" data-action="quickNote" placeholder="輸入備註..." value="${escapeHtml(r.note ?? '')}" aria-label="備註" />
+            </div>
+            <div class="details ${isOpen ? 'open' : ''}">
+              <div class="details-row">
+                <span>姓名：${escapeHtml(r.name || '-')}</span>
+                <span>電話：${telHref ? `<a class="tel-link" href="${telHref}">${escapeHtml(r.phone)}</a>` : '-'}</span>
+                <span>日期：${escapeHtml(r.date || '-')}</span>
+              </div>
+              <div>內容物：${escapeHtml(r.items || '-')}</div>
+              <div class="details-row">
+                <label>改分區：
+                  <select data-action="zone">
+                    ${ZONES.map(z => `<option value="${z}" ${r.manualZone === z ? 'selected' : ''}>${z}</option>`).join('')}
+                  </select>
+                </label>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function buildPrintMarkup() {
+      const today = new Date().toLocaleDateString('zh-TW');
+      const fileLabel = state.sourceFileName ? ` · ${state.sourceFileName}` : '';
+      const colsHtml = PRINT_ZONES.map(pz => {
+        const items = sortRecords(
+          state.records.filter(r => (r.manualZone || r.zones[0]) === pz.key),
+          state.sortMode
+        );
+        const rowsHtml = items.length
+          ? items.map(r => {
+              const strikeColor = r.strikeColor || STRIKE_COLORS[0].value;
+              const noteLine = r.note ? `<span class="print-note-inline">備註：${escapeHtml(r.note)}</span>` : '';
+              return `
+                <div class="print-item ${r.done ? 'print-done' : ''}" style="color:${escapeHtml(r.color || COLORS[0].value)};text-decoration-color:${escapeHtml(strikeColor)}">
+                  <span class="print-prio">${escapeHtml(r.priority || '-')}</span>${escapeHtml(r.address)}${noteLine}
+                </div>
+              `;
+            }).join('')
+          : `<div class="print-item">無資料</div>`;
+        return `
+          <div class="print-col">
+            <div class="print-col-head">${pz.label}（${items.length}）</div>
+            ${rowsHtml}
+          </div>
+        `;
+      }).join('');
+
+      const noteHtml = state.pdfNote
+        ? `
+          <div class="print-note-box">
+            <div class="print-note-head">備註</div>
+            <div class="print-note-content">${escapeHtml(state.pdfNote)}</div>
+          </div>
+        `
+        : '';
+
+      return `
+        <div class="print-title">清運路線表（${today}${escapeHtml(fileLabel)}）</div>
+        <div class="print-cols">${colsHtml}</div>
+        ${noteHtml}
+      `;
+    }
+
+    function buildStandalonePrintHtml() {
+      const body = buildPrintMarkup();
+      return `<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <title>清運路線表（A4 橫向 3 欄）</title>
+  <style>
+    @page { size: A4 landscape; margin: 8mm; }
+    body { font-family: "Noto Sans TC", sans-serif; margin: 0; padding: 8mm; color: #161b22; }
+    .print-title { font-size: 13pt; font-weight: 700; margin: 0 0 8px 0; }
+    .print-cols { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; align-items: start; }
+    .print-col { border: 1px solid #475569; border-radius: 4px; padding: 6px; break-inside: avoid; }
+    .print-col-head { font-size: 11pt; font-weight: 700; padding: 3px 6px; margin-bottom: 5px; background: #e2e8f0; border-radius: 3px; }
+    .print-item { font-size: 9.5pt; line-height: 1.35; padding: 3px 2px; border-bottom: 1px dashed #cbd5e1; word-break: break-word; font-weight: 600; }
+    .print-item:last-child { border-bottom: none; }
+    .print-prio { display: inline-block; min-width: 18px; text-align: center; font-weight: 700; margin-right: 4px; border: 1px solid #64748b; border-radius: 2px; padding: 0 2px; color: #161b22; }
+    .print-note-inline { display: block; font-size: 8.5pt; color: #475569; font-weight: 400; padding-left: 24px; }
+    .print-done { text-decoration: line-through; text-decoration-thickness: 2px; opacity: 0.72; }
+    .print-note-box { margin-top: 8px; border: 1px solid #475569; border-radius: 4px; padding: 6px 8px; background: #f8fafc; break-inside: avoid; }
+    .print-note-head { font-size: 10pt; font-weight: 700; margin-bottom: 3px; }
+    .print-note-content { font-size: 9.5pt; line-height: 1.4; white-space: pre-wrap; word-break: break-word; }
+    .no-print { margin-bottom: 10px; }
+    @media print { .no-print { display: none; } body { padding: 0; } }
+  </style>
+</head>
+<body>
+  <div class="no-print"><button onclick="window.print()">列印 / 另存為 PDF</button></div>
+  ${body}
+</body>
+</html>`;
+    }
+
+    function openPrintTab() {
+      const html = buildStandalonePrintHtml();
+      const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const win = window.open(url, '_blank', 'noopener,noreferrer');
+      if (!win) showToast('瀏覽器擋住開新分頁，請改用獨立網頁開啟');
+      setTimeout(() => URL.revokeObjectURL(url), 15000);
+    }
+
+    function renderColorSwatches() {
+      document.getElementById('newColorSwatches').innerHTML = COLORS.map(c => `
+        <button type="button" class="swatch-btn ${newSelectedColor === c.value ? 'selected' : ''}" data-color="${c.value}" style="background:#f8fafc;color:${c.value};border-color:${newSelectedColor === c.value ? c.value : '#cbd5e1'}">
+          ● ${c.label}
+        </button>
+      `).join('');
+    }
+
+    function render() {
+      document.getElementById('sortModeSelect').value = state.sortMode;
+      renderTabs();
+      renderList();
+      document.getElementById('printSheet').innerHTML = buildPrintMarkup();
+    }
+
+    document.getElementById('excelInput').addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      importWorkbookBuffer(await file.arrayBuffer(), file.name);
+      e.target.value = '';
+    });
+
+    document.getElementById('openAddBtn').addEventListener('click', () => {
+      document.getElementById('newAddrInput').value = '';
+      document.getElementById('newZoneSelect').value = 'AUTO';
+      document.getElementById('newPrioInput').value = '';
+      document.getElementById('newItemsInput').value = '';
+      newSelectedColor = COLORS[0].value;
+      renderColorSwatches();
+      document.getElementById('addModal').classList.add('open');
+      document.getElementById('newAddrInput').focus();
+    });
+
+    document.getElementById('newColorSwatches').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-color]');
+      if (!btn) return;
+      newSelectedColor = btn.getAttribute('data-color');
+      renderColorSwatches();
+    });
+
+    document.getElementById('confirmAddBtn').addEventListener('click', () => {
+      const address = document.getElementById('newAddrInput').value.trim();
+      if (!address) return showToast('請先輸入地址');
+      const zoneChoice = document.getElementById('newZoneSelect').value;
+      const prioRaw = document.getElementById('newPrioInput').value.trim();
+      const items = document.getElementById('newItemsInput').value.trim();
+      const matched = matchZones(address);
+      const manualZone = zoneChoice === 'AUTO' ? matched[0] : zoneChoice;
+      const maxIdx = state.records.reduce((m, r) => Math.max(m, Number(r.rawIndex) || 0), -1);
+
+      state.records.push({
+        id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        date: new Date().toLocaleDateString('zh-TW'),
+        name: '',
+        phone: '',
+        address,
+        items,
+        note: '',
+        zones: matched,
+        manualZone,
+        color: newSelectedColor,
+        strikeColor: STRIKE_COLORS[0].value,
+        done: false,
+        priority: prioRaw === '' ? '' : Math.max(1, parseInt(prioRaw, 10) || ''),
+        isManual: true,
+        rawIndex: maxIdx + 1
+      });
+
+      saveState();
+      document.getElementById('addModal').classList.remove('open');
+      render();
+      showToast('已加入地址（排在最下面）');
+    });
+
+    document.getElementById('exportPdfBtn').addEventListener('click', () => {
+      if (!state.records.length) return showToast('目前沒有資料可匯出');
+      const noteInput = document.getElementById('pdfNoteInput');
+      noteInput.value = state.pdfNote || '';
+      const markup = buildPrintMarkup();
+      document.getElementById('printSheet').innerHTML = markup;
+      document.getElementById('fallbackPrintBody').innerHTML = markup;
+      document.getElementById('printFallbackModal').classList.add('open');
+    });
+
+    document.getElementById('pdfNoteInput').addEventListener('input', (e) => {
+      state.pdfNote = e.target.value;
+      saveState();
+      const markup = buildPrintMarkup();
+      document.getElementById('printSheet').innerHTML = markup;
+      document.getElementById('fallbackPrintBody').innerHTML = markup;
+    });
+
+    document.getElementById('confirmPrintBtn').addEventListener('click', () => {
+      state.pdfNote = document.getElementById('pdfNoteInput').value;
+      saveState();
+      const markup = buildPrintMarkup();
+      document.getElementById('printSheet').innerHTML = markup;
+      if (window.self !== window.top) {
+        showToast('內嵌框無法直接列印，請改按「開新分頁列印」');
+        return;
+      }
+      try {
+        window.print();
+      } catch (err) {
+        showToast('已改開預覽，請按「開新分頁列印」');
+      }
+    });
+
+    document.getElementById('openPrintTabBtn').addEventListener('click', () => {
+      state.pdfNote = document.getElementById('pdfNoteInput').value;
+      saveState();
+      document.getElementById('printSheet').innerHTML = buildPrintMarkup();
+      openPrintTab();
+    });
+
+    document.getElementById('openRulesBtn').addEventListener('click', () => {
+      document.getElementById('rulesForm').innerHTML = ['367', '62', '康寧區', '橫科區'].map(z => `
+        <label><strong>${z}</strong>
+          <textarea class="code-area" data-rule-zone="${z}">${(state.rules[z] || []).join('\n')}</textarea>
+        </label>
+      `).join('');
+      document.getElementById('rulesModal').classList.add('open');
+    });
+
+    document.getElementById('saveRulesBtn').addEventListener('click', () => {
+      document.querySelectorAll('[data-rule-zone]').forEach(ta => {
+        state.rules[ta.getAttribute('data-rule-zone')] = ta.value.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+      });
+      reclassifyAll();
+      saveState();
+      document.getElementById('rulesModal').classList.remove('open');
+      render();
+      showToast('規則已更新');
+    });
+
+    document.getElementById('resetRulesBtn').addEventListener('click', () => {
+      state.rules = cloneRules(DEFAULT_RULES);
+      document.querySelectorAll('[data-rule-zone]').forEach(ta => {
+        ta.value = (state.rules[ta.getAttribute('data-rule-zone')] || []).join('\n');
+      });
+    });
+
+    document.querySelectorAll('[data-close]').forEach(btn => {
+      btn.addEventListener('click', () => document.getElementById(btn.getAttribute('data-close')).classList.remove('open'));
+    });
+
+    document.getElementById('clearOrderBtn').addEventListener('click', () => {
+      state.records.forEach(r => r.priority = '');
+      saveState();
+      render();
+      showToast('已清除標註');
+    });
+
+    document.getElementById('sortModeSelect').addEventListener('change', (e) => {
+      state.sortMode = e.target.value;
+      saveState();
+      render();
+    });
+
+    document.getElementById('zoneTabs').addEventListener('click', (e) => {
+      const tab = e.target.closest('[data-zone]');
+      if (!tab) return;
+      state.activeZone = tab.getAttribute('data-zone');
+      saveState();
+      render();
+    });
+
+    document.getElementById('recordList').addEventListener('input', (e) => {
+      if (e.target.getAttribute('data-action') !== 'quickNote') return;
+      const card = e.target.closest('.row-card');
+      if (!card) return;
+      const rec = state.records.find(r => r.id === card.getAttribute('data-id'));
+      if (!rec) return;
+      rec.note = e.target.value;
+      saveState();
+      const noteBtn = card.querySelector('[data-action="noteToggle"]');
+      if (noteBtn) noteBtn.classList.toggle('has-note', Boolean(rec.note.trim()));
+      document.getElementById('printSheet').innerHTML = buildPrintMarkup();
+    });
+
+    document.getElementById('recordList').addEventListener('click', (e) => {
+      const card = e.target.closest('.row-card');
+      if (!card) return;
+      const rec = state.records.find(r => r.id === card.getAttribute('data-id'));
+      if (!rec) return;
+      const action = e.target.getAttribute('data-action');
+      if (action === 'done') {
+        rec.done = !rec.done;
+        saveState();
+        render();
+      } else if (action === 'detail') {
+        if (state.expandedIds.includes(rec.id)) {
+          state.expandedIds = state.expandedIds.filter(x => x !== rec.id);
+        } else {
+          state.expandedIds.push(rec.id);
+        }
+        render();
+      } else if (action === 'noteToggle') {
+        if (state.noteOpenIds.includes(rec.id)) {
+          state.noteOpenIds = state.noteOpenIds.filter(x => x !== rec.id);
+        } else {
+          state.noteOpenIds.push(rec.id);
+        }
+        render();
+      }
+    });
+
+    document.getElementById('recordList').addEventListener('change', (e) => {
+      const card = e.target.closest('.row-card');
+      if (!card) return;
+      const rec = state.records.find(r => r.id === card.getAttribute('data-id'));
+      if (!rec) return;
+      const action = e.target.getAttribute('data-action');
+      if (action === 'prio') {
+        const v = e.target.value.trim();
+        rec.priority = v === '' ? '' : Math.max(1, parseInt(v, 10) || '');
+        saveState();
+        render();
+      } else if (action === 'zone') {
+        rec.manualZone = e.target.value;
+        saveState();
+        render();
+      } else if (action === 'color') {
+        rec.color = e.target.value;
+        saveState();
+        render();
+      } else if (action === 'strikeColor') {
+        rec.strikeColor = e.target.value;
+        saveState();
+        render();
+      }
+    });
+
+    loadState();
+    render();
+  </script>
+</body>
+</html>
