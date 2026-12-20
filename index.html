@@ -874,6 +874,10 @@
       });
     }
 
+    function isSmallOrder(address, items, note) {
+      return [address, items, note].some(v => String(v || '').includes('小單'));
+    }
+
     function normalizeRow(row, idx) {
       const date = String(row['清運日期'] ?? row['日期'] ?? row[0] ?? '').trim();
       const name = String(row['姓名'] ?? row[1] ?? '').trim();
@@ -882,12 +886,13 @@
       const items = String(row['內容物1'] ?? row['家具內容'] ?? row['內容物'] ?? row[4] ?? '').trim();
       const note = String(row['備註2'] ?? row['備註'] ?? row[5] ?? '').trim();
       const zones = matchZones(address);
+      const defaultColor = isSmallOrder(address, items, note) ? '#1d4ed8' : COLORS[0].value;
       return {
         id: `${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 7)}`,
         date, name, phone, address, items, note,
         zones,
         manualZone: zones[0],
-        color: COLORS[0].value,
+        color: defaultColor,
         strikeColor: STRIKE_COLORS[0].value,
         done: false,
         priority: '',
