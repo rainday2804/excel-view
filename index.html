@@ -139,6 +139,12 @@
       color: #fff;
     }
 
+    button.note-top-btn.has-note {
+      background: var(--primary-soft);
+      border-color: var(--primary);
+      color: var(--primary);
+    }
+
     button.pdf-btn {
       background: #0f766e;
       border-color: #0f766e;
@@ -156,6 +162,12 @@
       background: var(--primary-soft);
       border-color: var(--primary);
       color: var(--primary);
+    }
+
+    button.toggle-active {
+      background: #e2e8f0;
+      border-color: #64748b;
+      color: #0f172a;
     }
 
     input[type="file"] {
@@ -215,6 +227,7 @@
     .row-card {
       background: var(--card);
       border: 1px solid var(--border);
+      border-left-width: 4px;
       border-radius: 8px;
       padding: 6px 7px;
       display: flex;
@@ -322,6 +335,10 @@
       white-space: nowrap;
     }
 
+    .badge.road {
+      border: 1px solid rgba(15, 23, 42, 0.08);
+    }
+
     .badge.multi {
       background: var(--warn-soft);
       color: var(--warn);
@@ -343,6 +360,10 @@
       gap: 5px;
       flex-wrap: wrap;
       padding-left: 86px;
+    }
+
+    .list.hide-row-actions .row-actions {
+      display: none;
     }
 
     .color-select, .strike-select {
@@ -576,8 +597,9 @@
     .print-item {
       font-size: 9.5pt;
       line-height: 1.35;
-      padding: 3px 2px;
+      padding: 3px 4px;
       border-bottom: 1px dashed #cbd5e1;
+      border-left: 3px solid transparent;
       word-break: break-word;
       font-weight: 600;
     }
@@ -596,6 +618,7 @@
       border-radius: 2px;
       padding: 0 2px;
       color: #161b22;
+      background: #fff;
     }
 
     .print-note-inline {
@@ -671,6 +694,7 @@
         <button id="openAddBtn" type="button" class="add-btn">新增地址</button>
         <button id="openRulesBtn" type="button">維護頁</button>
         <button id="exportPdfBtn" type="button" class="pdf-btn">匯出 PDF</button>
+        <button id="openNoteBtn" type="button" class="note-top-btn">備註</button>
       </div>
     </div>
 
@@ -683,6 +707,7 @@
         <option value="priority">排序：1,2,3 優先（小單在後）</option>
         <option value="manual">排序：自訂拖曳順序</option>
       </select>
+      <button id="toggleRowActionsBtn" type="button" class="mini-btn">隱藏選項</button>
       <button id="clearOrderBtn" type="button" class="mini-btn">清除標註</button>
     </div>
 
@@ -752,14 +777,26 @@
     </div>
   </div>
 
-  <!-- 匯出 PDF 前備註與預覽 Modal -->
+  <!-- 備註編輯 Modal -->
+  <div class="modal-backdrop" id="noteModal">
+    <div class="modal">
+      <h3>列印 / PDF 備註（會顯示在 3 區下方）</h3>
+      <div class="field-group">
+        <label for="noteModalInput">備註內容</label>
+        <textarea id="noteModalInput" class="code-area" style="min-height:110px;" placeholder="例如：今天下午 2 點先清大型床墊、中興路注意施工"></textarea>
+      </div>
+      <div class="btn-row">
+        <button id="saveNoteBtn" type="button" class="primary">儲存備註</button>
+        <button id="clearNoteBtn" type="button">清除備註</button>
+        <button type="button" data-close="noteModal">關閉</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 匯出 PDF 預覽 Modal -->
   <div class="modal-backdrop" id="printFallbackModal">
     <div class="modal" style="width: min(96vw, 900px);">
-      <h3>匯出 PDF 前備註（會顯示在 3 區下方）</h3>
-      <div class="field-group">
-        <label for="pdfNoteInput">備註內容</label>
-        <textarea id="pdfNoteInput" class="code-area" style="min-height:68px;" placeholder="例如：今天下午 2 點先清大型床墊、中興路注意施工"></textarea>
-      </div>
+      <h3>匯出 PDF 預覽（A4 橫向 3 欄）</h3>
       <div id="fallbackPrintBody" style="background:#fff;padding:8px;border:1px solid var(--border);border-radius:8px;overflow-x:auto;"></div>
       <div class="btn-row">
         <button id="confirmPrintBtn" type="button" class="pdf-btn">直接列印 / 存 PDF</button>
@@ -801,6 +838,20 @@
     ];
     const PRIO_OPTIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 
+    // 路名柔和色票（低彩度、易區分，不搶眼）
+    const ROAD_PALETTE = [
+      { text: '#1e3a8a', bg: '#eff6ff', border: '#60a5fa' }, // 柔藍
+      { text: '#065f46', bg: '#ecfdf5', border: '#34d399' }, // 柔綠
+      { text: '#92400e', bg: '#fffbeb', border: '#fbbf24' }, // 柔琥珀
+      { text: '#6b21a8', bg: '#faf5ff', border: '#c084fc' }, // 柔紫
+      { text: '#9f1239', bg: '#fff1f2', border: '#fb7185' }, // 柔玫紅
+      { text: '#155e75', bg: '#ecfeff', border: '#22d3ee' }, // 柔青
+      { text: '#9a3412', bg: '#fff7ed', border: '#fb923c' }, // 柔橘
+      { text: '#3f6212', bg: '#f7fee7', border: '#a3e635' }, // 柔萊姆
+      { text: '#3730a3', bg: '#eef2ff', border: '#818cf8' }, // 柔靛
+      { text: '#57534e', bg: '#f5f5f4', border: '#a8a29e' }  // 柔暖灰
+    ];
+
     const DEFAULT_RULES = {
       '367': [
         '樟樹一路', '樟樹二路', '工建路', '山光路', '大同路一段', '光復街', '同興路',
@@ -828,6 +879,7 @@
     let state = {
       activeZone: 'ALL',
       sortMode: 'addr',
+      hideRowActions: false,
       sourceFileName: '',
       pdfNote: '',
       expandedIds: [],
@@ -841,6 +893,26 @@
 
     function cloneRules(src) {
       return JSON.parse(JSON.stringify(src));
+    }
+
+    function extractRoadName(addr) {
+      const cleaned = String(addr || '')
+        .replace(/^(新北市|台北市|臺北市)?(汐止區|內湖區|南港區)?/, '')
+        .replace(/\(.*?\)|（.*?）|小單/g, '')
+        .trim();
+      const m = cleaned.match(/([^\s\d號巷弄之]+?(?:大道|路|街)(?:[一二三四五六七八九十]+段)?)/);
+      return m ? m[1] : '';
+    }
+
+    function getRoadStyle(addr) {
+      const road = extractRoadName(addr);
+      if (!road) return { road: '', text: '#334155', bg: '#f8fafc', border: '#cbd5e1' };
+      let hash = 0;
+      for (let i = 0; i < road.length; i++) {
+        hash = (hash * 31 + road.charCodeAt(i)) >>> 0;
+      }
+      const pal = ROAD_PALETTE[hash % ROAD_PALETTE.length];
+      return { road, ...pal };
     }
 
     function getTodayIsoDate() {
@@ -868,6 +940,7 @@
         localStorage.setItem(STORAGE_KEY, JSON.stringify({
           activeZone: state.activeZone,
           sortMode: state.sortMode,
+          hideRowActions: state.hideRowActions,
           sourceFileName: state.sourceFileName,
           pdfNote: state.pdfNote,
           rules: state.rules,
@@ -885,6 +958,7 @@
           ...state,
           ...parsed,
           sortMode: parsed.sortMode || 'addr',
+          hideRowActions: Boolean(parsed.hideRowActions),
           sourceFileName: parsed.sourceFileName || '',
           pdfNote: parsed.pdfNote || '',
           noteOpenIds: [],
@@ -939,7 +1013,8 @@
       const items = String(row['內容物1'] ?? row['家具內容'] ?? row['內容物'] ?? row[4] ?? '').trim();
       const note = String(row['備註2'] ?? row['備註'] ?? row[5] ?? '').trim();
       const zones = matchZones(address);
-      const defaultColor = isSmallOrder(address, items, note) ? '#1d4ed8' : COLORS[0].value;
+      const roadStyle = getRoadStyle(address);
+      const defaultColor = isSmallOrder(address, items, note) ? '#1d4ed8' : roadStyle.text;
       return {
         id: `${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 7)}`,
         date, name, phone, address, items, note,
@@ -1053,7 +1128,6 @@
       const moved = visible.splice(fromIdx, 1)[0];
       visible.splice(toIdx, 0, moved);
 
-      // 以目前整個清單的順序作為基準，只重排可見項目佔用的位置
       const visibleSet = new Set(visible.map(r => r.id));
       const baseSorted = sortRecords(state.records, state.sortMode);
       const nextGlobalOrder = [];
@@ -1082,6 +1156,16 @@
       const raw = String(addr || '').trim();
       const query = /汐止|新北|台北|臺北/.test(raw) ? raw : `新北市汐止區${raw}`;
       return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+    }
+
+    function syncHeaderButtons() {
+      const toggleBtn = document.getElementById('toggleRowActionsBtn');
+      toggleBtn.textContent = state.hideRowActions ? '顯示選項' : '隱藏選項';
+      toggleBtn.classList.toggle('toggle-active', state.hideRowActions);
+      document.getElementById('recordList').classList.toggle('hide-row-actions', state.hideRowActions);
+
+      const noteBtn = document.getElementById('openNoteBtn');
+      noteBtn.classList.toggle('has-note', Boolean(String(state.pdfNote || '').trim()));
     }
 
     function renderTabs() {
@@ -1117,13 +1201,14 @@
         const hasNote = Boolean(String(r.note || '').trim());
         const isMulti = r.zones.length > 1;
         const isSmall = isSmallOrderRecord(r);
+        const roadStyle = getRoadStyle(r.address);
         const telHref = r.phone ? `tel:${r.phone.replace(/[^0-9+]/g, '')}` : '';
-        const color = r.color || COLORS[0].value;
+        const color = r.color || roadStyle.text;
         const strikeColor = r.strikeColor || STRIKE_COLORS[0].value;
         const mapUrl = getMapUrl(r.address);
         const currentPrio = r.priority === '' || r.priority === null || r.priority === undefined ? '' : String(r.priority);
         return `
-          <div class="row-card ${r.done ? 'is-done' : ''}" data-id="${r.id}" draggable="true">
+          <div class="row-card ${r.done ? 'is-done' : ''}" data-id="${r.id}" draggable="true" style="border-left-color:${escapeHtml(roadStyle.border)};background:${r.done ? '#f8fafc' : roadStyle.bg}">
             <div class="row-main">
               <span class="drag-handle" title="拖曳調整順序" aria-label="拖曳調整順序">☰</span>
               <select class="prio-select" data-action="prio" aria-label="優先順序">
@@ -1133,6 +1218,7 @@
               <div class="addr-col">
                 <a class="addr" href="${mapUrl}" target="_blank" rel="noopener noreferrer" title="點我開啟 Google 地圖" style="color:${escapeHtml(color)};text-decoration-color:${escapeHtml(strikeColor)}">${escapeHtml(r.address)}</a>
                 <span class="badge">${escapeHtml(r.manualZone || r.zones[0])}</span>
+                ${roadStyle.road ? `<span class="badge road" style="background:#fff;color:${escapeHtml(roadStyle.text)}">${escapeHtml(roadStyle.road)}</span>` : ''}
                 ${isSmall ? `<span class="badge small">小單</span>` : ''}
                 ${r.isManual ? `<span class="badge manual">手動</span>` : ''}
                 ${isMulti ? `<span class="badge multi">雙區</span>` : ''}
@@ -1182,10 +1268,11 @@
         );
         const rowsHtml = items.length
           ? items.map(r => {
+              const roadStyle = getRoadStyle(r.address);
               const strikeColor = r.strikeColor || STRIKE_COLORS[0].value;
               const noteLine = r.note ? `<span class="print-note-inline">備註：${escapeHtml(r.note)}</span>` : '';
               return `
-                <div class="print-item ${r.done ? 'print-done' : ''}" style="color:${escapeHtml(r.color || COLORS[0].value)};text-decoration-color:${escapeHtml(strikeColor)}">
+                <div class="print-item ${r.done ? 'print-done' : ''}" style="color:${escapeHtml(r.color || roadStyle.text)};background:${escapeHtml(roadStyle.bg)};border-left-color:${escapeHtml(roadStyle.border)};text-decoration-color:${escapeHtml(strikeColor)}">
                   <span class="print-prio">${escapeHtml(r.priority || '-')}</span>${escapeHtml(r.address)}${noteLine}
                 </div>
               `;
@@ -1230,9 +1317,9 @@
     .print-cols { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; align-items: start; }
     .print-col { border: 1px solid #475569; border-radius: 4px; padding: 6px; break-inside: avoid; }
     .print-col-head { font-size: 11pt; font-weight: 700; padding: 3px 6px; margin-bottom: 5px; background: #e2e8f0; border-radius: 3px; }
-    .print-item { font-size: 9.5pt; line-height: 1.35; padding: 3px 2px; border-bottom: 1px dashed #cbd5e1; word-break: break-word; font-weight: 600; }
+    .print-item { font-size: 9.5pt; line-height: 1.35; padding: 3px 4px; border-bottom: 1px dashed #cbd5e1; border-left: 3px solid transparent; word-break: break-word; font-weight: 600; }
     .print-item:last-child { border-bottom: none; }
-    .print-prio { display: inline-block; min-width: 18px; text-align: center; font-weight: 700; margin-right: 4px; border: 1px solid #64748b; border-radius: 2px; padding: 0 2px; color: #161b22; }
+    .print-prio { display: inline-block; min-width: 18px; text-align: center; font-weight: 700; margin-right: 4px; border: 1px solid #64748b; border-radius: 2px; padding: 0 2px; color: #161b22; background: #fff; }
     .print-note-inline { display: block; font-size: 8.5pt; color: #475569; font-weight: 400; padding-left: 24px; }
     .print-done { text-decoration: line-through; text-decoration-thickness: 2px; opacity: 0.72; }
     .print-note-box { margin-top: 8px; border: 1px solid #475569; border-radius: 4px; padding: 6px 8px; background: #f8fafc; break-inside: avoid; }
@@ -1268,6 +1355,7 @@
 
     function render() {
       document.getElementById('sortModeSelect').value = state.sortMode;
+      syncHeaderButtons();
       renderTabs();
       renderList();
       document.getElementById('printSheet').innerHTML = buildPrintMarkup();
@@ -1405,6 +1493,7 @@
       const matched = matchZones(address);
       const manualZone = zoneChoice === 'AUTO' ? matched[0] : zoneChoice;
       const maxIdx = state.records.reduce((m, r) => Math.max(m, Number(r.rawIndex) || 0), -1);
+      const roadStyle = getRoadStyle(address);
 
       state.records.push({
         id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
@@ -1416,7 +1505,7 @@
         note: '',
         zones: matched,
         manualZone,
-        color: newSelectedColor,
+        color: newSelectedColor === COLORS[0].value ? roadStyle.text : newSelectedColor,
         strikeColor: STRIKE_COLORS[0].value,
         done: false,
         priority: prioRaw === '' ? '' : Math.max(1, parseInt(prioRaw, 10) || ''),
@@ -1430,27 +1519,39 @@
       showToast('已加入地址（排在最下面）');
     });
 
+    document.getElementById('openNoteBtn').addEventListener('click', () => {
+      document.getElementById('noteModalInput').value = state.pdfNote || '';
+      document.getElementById('noteModal').classList.add('open');
+      document.getElementById('noteModalInput').focus();
+    });
+
+    document.getElementById('saveNoteBtn').addEventListener('click', () => {
+      state.pdfNote = document.getElementById('noteModalInput').value;
+      saveState();
+      document.getElementById('printSheet').innerHTML = buildPrintMarkup();
+      syncHeaderButtons();
+      document.getElementById('noteModal').classList.remove('open');
+      showToast('已儲存備註');
+    });
+
+    document.getElementById('clearNoteBtn').addEventListener('click', () => {
+      document.getElementById('noteModalInput').value = '';
+      state.pdfNote = '';
+      saveState();
+      document.getElementById('printSheet').innerHTML = buildPrintMarkup();
+      syncHeaderButtons();
+      showToast('已清除備註');
+    });
+
     document.getElementById('exportPdfBtn').addEventListener('click', () => {
       if (!state.records.length) return showToast('目前沒有資料可匯出');
-      const noteInput = document.getElementById('pdfNoteInput');
-      noteInput.value = state.pdfNote || '';
       const markup = buildPrintMarkup();
       document.getElementById('printSheet').innerHTML = markup;
       document.getElementById('fallbackPrintBody').innerHTML = markup;
       document.getElementById('printFallbackModal').classList.add('open');
     });
 
-    document.getElementById('pdfNoteInput').addEventListener('input', (e) => {
-      state.pdfNote = e.target.value;
-      saveState();
-      const markup = buildPrintMarkup();
-      document.getElementById('printSheet').innerHTML = markup;
-      document.getElementById('fallbackPrintBody').innerHTML = markup;
-    });
-
     document.getElementById('confirmPrintBtn').addEventListener('click', () => {
-      state.pdfNote = document.getElementById('pdfNoteInput').value;
-      saveState();
       const markup = buildPrintMarkup();
       document.getElementById('printSheet').innerHTML = markup;
       if (window.self !== window.top) {
@@ -1472,10 +1573,15 @@
     });
 
     document.getElementById('openPrintTabBtn').addEventListener('click', () => {
-      state.pdfNote = document.getElementById('pdfNoteInput').value;
-      saveState();
       document.getElementById('printSheet').innerHTML = buildPrintMarkup();
       openPrintTab();
+    });
+
+    document.getElementById('toggleRowActionsBtn').addEventListener('click', () => {
+      state.hideRowActions = !state.hideRowActions;
+      saveState();
+      syncHeaderButtons();
+      showToast(state.hideRowActions ? '已隱藏每筆選項' : '已顯示每筆選項');
     });
 
     document.getElementById('openRulesBtn').addEventListener('click', () => {
