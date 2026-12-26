@@ -15,6 +15,8 @@
       --primary-soft: #e8efff;
       --ok: #15803d;
       --ok-soft: #dcfce7;
+      --danger: #b91c1c;
+      --danger-soft: #fee2e2;
       --warn: #a16207;
       --warn-soft: #fef9c3;
       --border: #d9e0ea;
@@ -155,6 +157,12 @@
       background: var(--ok-soft);
       border-color: var(--ok);
       color: var(--ok);
+    }
+
+    button.del-btn {
+      background: var(--danger-soft);
+      border-color: #fca5a5;
+      color: var(--danger);
     }
 
     button.note-btn.has-note,
@@ -1148,6 +1156,19 @@
       showToast('已更新拖曳順序');
     }
 
+    function deleteRecordById(id) {
+      const target = state.records.find(r => r.id === id);
+      if (!target) return;
+      const ok = window.confirm(`確定要刪除地址「${target.address}」嗎？`);
+      if (!ok) return;
+      state.records = state.records.filter(r => r.id !== id);
+      state.expandedIds = state.expandedIds.filter(x => x !== id);
+      state.noteOpenIds = state.noteOpenIds.filter(x => x !== id);
+      saveState();
+      render();
+      showToast(`已刪除：${target.address}`);
+    }
+
     function escapeHtml(s) {
       return String(s ?? '')
         .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -1235,6 +1256,7 @@
               <button type="button" class="mini-btn ok-btn ${r.done ? 'done' : ''}" data-action="done">OK</button>
               <button type="button" class="mini-btn" data-action="detail">${isOpen ? '關' : '詳'}</button>
               <button type="button" class="mini-btn note-btn ${hasNote ? 'has-note' : ''} ${isNoteOpen ? 'active' : ''}" data-action="noteToggle">註</button>
+              <button type="button" class="mini-btn del-btn" data-action="delete" title="刪除這筆地址">刪</button>
             </div>
             <div class="note-box ${isNoteOpen ? 'open' : ''}">
               <input type="text" class="quick-note-input" data-action="quickNote" placeholder="輸入備註..." value="${escapeHtml(r.note ?? '')}" aria-label="備註" />
@@ -1653,7 +1675,8 @@
     recordListEl.addEventListener('click', (e) => {
       const card = e.target.closest('.row-card');
       if (!card) return;
-      const rec = state.records.find(r => r.id === card.getAttribute('data-id'));
+      const recId = card.getAttribute('data-id');
+      const rec = state.records.find(r => r.id === recId);
       if (!rec) return;
       const action = e.target.getAttribute('data-action');
       if (action === 'done') {
@@ -1674,6 +1697,8 @@
           state.noteOpenIds.push(rec.id);
         }
         render();
+      } else if (action === 'delete') {
+        deleteRecordById(rec.id);
       }
     });
 
