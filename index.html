@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
-  <title>清運分區小幫手（精簡列印版）</title>
+  <title>清運分區小幫手（即時同步版）</title>
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <style>
     :root {
@@ -66,11 +66,37 @@
       flex-wrap: wrap;
     }
 
+    .title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
     .title {
       margin: 0;
       font-size: 16px;
       font-weight: 700;
       line-height: 1.2;
+    }
+
+    .sync-pill {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: #e2e8f0;
+      color: #334155;
+    }
+
+    .sync-pill.live {
+      background: var(--ok-soft);
+      color: var(--ok);
+    }
+
+    .sync-pill.err {
+      background: var(--danger-soft);
+      color: var(--danger);
     }
 
     .meta-right {
@@ -90,7 +116,7 @@
       font-size: 11.5px;
       color: var(--primary);
       font-weight: 600;
-      max-width: 320px;
+      max-width: 340px;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -688,7 +714,10 @@
   <div class="app">
     <div class="topbar">
       <div class="topbar-head">
-        <h1 class="title">清運分區小幫手</h1>
+        <div class="title-wrap">
+          <h1 class="title">清運分區小幫手</h1>
+          <span class="sync-pill" id="syncStatusPill">連線中...</span>
+        </div>
         <div class="meta-right">
           <div class="stats" id="statsText">共 0 筆 · 已完成 0</div>
           <div class="file-name" id="fileNameText">尚未匯入檔案</div>
@@ -703,6 +732,7 @@
         <button id="openRulesBtn" type="button">維護頁</button>
         <button id="exportPdfBtn" type="button" class="pdf-btn">匯出 PDF</button>
         <button id="openNoteBtn" type="button" class="note-top-btn">備註</button>
+        <button id="openRoomBtn" type="button">房間</button>
       </div>
     </div>
 
@@ -720,6 +750,21 @@
     </div>
 
     <div class="list" id="recordList"></div>
+  </div>
+
+  <!-- 房間代碼 Modal -->
+  <div class="modal-backdrop" id="roomModal">
+    <div class="modal">
+      <h3>多人即時同步房間設定</h3>
+      <div class="field-group">
+        <label for="roomInput">房間代碼（同組手機輸入同一個代碼）</label>
+        <input id="roomInput" type="text" placeholder="例如：xizhi-2026-1228" />
+      </div>
+      <div class="btn-row">
+        <button id="saveRoomBtn" type="button" class="primary">切換並同步</button>
+        <button type="button" data-close="roomModal">取消</button>
+      </div>
+    </div>
   </div>
 
   <!-- 手動新增地址 Modal -->
@@ -819,7 +864,30 @@
 
   <div class="toast" id="toast"></div>
 
-  <script>
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-app.js";
+    import {
+      getFirestore,
+      collection,
+      doc,
+      setDoc,
+      updateDoc,
+      deleteDoc,
+      onSnapshot,
+      writeBatch,
+      getDocs
+    } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-firestore.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyBg_wW7RdPQkG0hhe6eNPc4r217YZxcgfc",
+      authDomain: "xizhi-route-sync.firebaseapp.com",
+      databaseURL: "https://xizhi-route-sync-default-rtdb.asia-southeast1.firebasedatabase.app",
+      projectId: "xizhi-route-sync",
+      storageBucket: "xizhi-route-sync.firebasestorage.app",
+      messagingSenderId: "103974046331",
+      appId: "1:103974046331:web:fcbd1c2f641e2683c0b0de"
+    };
+
     const STORAGE_KEY = 'route_zone_simple_pdf_v9';
     const ZONES = ['367', '62', '康寧區', '橫科區', '未分類'];
     const PRINT_ZONES = [
@@ -846,18 +914,17 @@
     ];
     const PRIO_OPTIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 
-    // 路名柔和色票（低彩度、易區分，不搶眼）
     const ROAD_PALETTE = [
-      { text: '#1e3a8a', bg: '#eff6ff', border: '#60a5fa' }, // 柔藍
-      { text: '#065f46', bg: '#ecfdf5', border: '#34d399' }, // 柔綠
-      { text: '#92400e', bg: '#fffbeb', border: '#fbbf24' }, // 柔琥珀
-      { text: '#6b21a8', bg: '#faf5ff', border: '#c084fc' }, // 柔紫
-      { text: '#9f1239', bg: '#fff1f2', border: '#fb7185' }, // 柔玫紅
-      { text: '#155e75', bg: '#ecfeff', border: '#22d3ee' }, // 柔青
-      { text: '#9a3412', bg: '#fff7ed', border: '#fb923c' }, // 柔橘
-      { text: '#3f6212', bg: '#f7fee7', border: '#a3e635' }, // 柔萊姆
-      { text: '#3730a3', bg: '#eef2ff', border: '#818cf8' }, // 柔靛
-      { text: '#57534e', bg: '#f5f5f4', border: '#a8a29e' }  // 柔暖灰
+      { text: '#1e3a8a', bg: '#eff6ff', border: '#60a5fa' },
+      { text: '#065f46', bg: '#ecfdf5', border: '#34d399' },
+      { text: '#92400e', bg: '#fffbeb', border: '#fbbf24' },
+      { text: '#6b21a8', bg: '#faf5ff', border: '#c084fc' },
+      { text: '#9f1239', bg: '#fff1f2', border: '#fb7185' },
+      { text: '#155e75', bg: '#ecfeff', border: '#22d3ee' },
+      { text: '#9a3412', bg: '#fff7ed', border: '#fb923c' },
+      { text: '#3f6212', bg: '#f7fee7', border: '#a3e635' },
+      { text: '#3730a3', bg: '#eef2ff', border: '#818cf8' },
+      { text: '#57534e', bg: '#f5f5f4', border: '#a8a29e' }
     ];
 
     const DEFAULT_RULES = {
@@ -885,6 +952,9 @@
       ]
     };
 
+    const urlRoom = new URLSearchParams(window.location.search).get('room');
+    let roomId = (urlRoom || localStorage.getItem(`${STORAGE_KEY}_room`) || 'xizhi-default').trim() || 'xizhi-default';
+
     let state = {
       activeZone: 'ALL',
       sortMode: 'addr',
@@ -899,6 +969,27 @@
 
     let newSelectedColor = COLORS[0].value;
     let draggingId = null;
+    let unsubRecords = null;
+    let unsubMeta = null;
+    let unsubRules = null;
+    let cloudReady = false;
+
+    const app = initializeApp(firebaseConfig);
+    const db = getFirestore(app);
+
+    function roomDocRef(sub, id) {
+      return doc(db, 'rooms', roomId, sub, id);
+    }
+
+    function roomColRef(sub) {
+      return collection(db, 'rooms', roomId, sub);
+    }
+
+    function setSyncPill(text, mode = '') {
+      const el = document.getElementById('syncStatusPill');
+      el.textContent = text;
+      el.className = `sync-pill ${mode}`.trim();
+    }
 
     function cloneRules(src) {
       return JSON.parse(JSON.stringify(src));
@@ -917,19 +1008,13 @@
       const road = extractRoadName(addr);
       if (!road) return { road: '', text: '#334155', bg: '#f8fafc', border: '#cbd5e1' };
       let hash = 0;
-      for (let i = 0; i < road.length; i++) {
-        hash = (hash * 31 + road.charCodeAt(i)) >>> 0;
-      }
-      const pal = ROAD_PALETTE[hash % ROAD_PALETTE.length];
-      return { road, ...pal };
+      for (let i = 0; i < road.length; i++) hash = (hash * 31 + road.charCodeAt(i)) >>> 0;
+      return { road, ...ROAD_PALETTE[hash % ROAD_PALETTE.length] };
     }
 
     function getTodayIsoDate() {
       const now = new Date();
-      const y = now.getFullYear();
-      const m = String(now.getMonth() + 1).padStart(2, '0');
-      const d = String(now.getDate()).padStart(2, '0');
-      return `${y}-${m}-${d}`;
+      return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
     }
 
     function getPrintTitle() {
@@ -944,7 +1029,7 @@
       showToast._t = setTimeout(() => el.classList.remove('show'), 2400);
     }
 
-    function saveState() {
+    function saveLocalCache() {
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify({
           activeZone: state.activeZone,
@@ -958,7 +1043,7 @@
       } catch (e) {}
     }
 
-    function loadState() {
+    function loadLocalCache() {
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
         if (!raw) return;
@@ -975,6 +1060,143 @@
           records: Array.isArray(parsed.records) ? parsed.records : []
         };
       } catch (e) {}
+    }
+
+    async function pushMetaToCloud() {
+      saveLocalCache();
+      if (!cloudReady) return;
+      try {
+        await setDoc(roomDocRef('meta', 'current'), {
+          sortMode: state.sortMode,
+          hideRowActions: state.hideRowActions,
+          sourceFileName: state.sourceFileName,
+          pdfNote: state.pdfNote,
+          updatedAt: Date.now()
+        }, { merge: true });
+      } catch (e) {
+        setSyncPill(`同步失敗 · ${roomId}`, 'err');
+      }
+    }
+
+    async function pushRulesToCloud() {
+      saveLocalCache();
+      if (!cloudReady) return;
+      try {
+        await setDoc(roomDocRef('rules', 'current'), {
+          rules: state.rules,
+          updatedAt: Date.now()
+        }, { merge: true });
+      } catch (e) {
+        setSyncPill(`同步失敗 · ${roomId}`, 'err');
+      }
+    }
+
+    async function upsertRecordToCloud(rec) {
+      saveLocalCache();
+      if (!cloudReady) return;
+      try {
+        await setDoc(roomDocRef('records', rec.id), rec, { merge: true });
+      } catch (e) {
+        setSyncPill(`同步失敗 · ${roomId}`, 'err');
+      }
+    }
+
+    async function patchRecordToCloud(id, patch) {
+      saveLocalCache();
+      if (!cloudReady) return;
+      try {
+        await updateDoc(roomDocRef('records', id), patch);
+      } catch (e) {
+        setSyncPill(`同步失敗 · ${roomId}`, 'err');
+      }
+    }
+
+    async function deleteRecordFromCloud(id) {
+      saveLocalCache();
+      if (!cloudReady) return;
+      try {
+        await deleteDoc(roomDocRef('records', id));
+      } catch (e) {
+        setSyncPill(`同步失敗 · ${roomId}`, 'err');
+      }
+    }
+
+    async function replaceAllRecordsInCloud(records, appendMode = false) {
+      saveLocalCache();
+      if (!cloudReady) return;
+      try {
+        if (!appendMode) {
+          const snap = await getDocs(roomColRef('records'));
+          const delBatches = [];
+          let b = writeBatch(db);
+          let cnt = 0;
+          snap.forEach(d => {
+            b.delete(d.ref);
+            cnt++;
+            if (cnt >= 400) { delBatches.push(b.commit()); b = writeBatch(db); cnt = 0; }
+          });
+          if (cnt > 0) delBatches.push(b.commit());
+          await Promise.all(delBatches);
+        }
+        const writeBatches = [];
+        let wb = writeBatch(db);
+        let wcnt = 0;
+        for (const r of records) {
+          wb.set(roomDocRef('records', r.id), r);
+          wcnt++;
+          if (wcnt >= 400) { writeBatches.push(wb.commit()); wb = writeBatch(db); wcnt = 0; }
+        }
+        if (wcnt > 0) writeBatches.push(wb.commit());
+        await Promise.all(writeBatches);
+      } catch (e) {
+        setSyncPill(`同步失敗 · ${roomId}`, 'err');
+      }
+    }
+
+    function bindRoomListeners() {
+      if (unsubRecords) unsubRecords();
+      if (unsubMeta) unsubMeta();
+      if (unsubRules) unsubRules();
+
+      setSyncPill(`連線中 · ${roomId}`, '');
+
+      unsubMeta = onSnapshot(roomDocRef('meta', 'current'), (snap) => {
+        cloudReady = true;
+        setSyncPill(`即時同步 · ${roomId}`, 'live');
+        if (snap.exists()) {
+          const m = snap.data();
+          if (m.sortMode) state.sortMode = m.sortMode;
+          if (typeof m.hideRowActions === 'boolean') state.hideRowActions = m.hideRowActions;
+          if (typeof m.sourceFileName === 'string') state.sourceFileName = m.sourceFileName;
+          if (typeof m.pdfNote === 'string') state.pdfNote = m.pdfNote;
+          saveLocalCache();
+          render();
+        }
+      }, () => {
+        cloudReady = false;
+        setSyncPill(`離線/本機 · ${roomId}`, 'err');
+      });
+
+      unsubRules = onSnapshot(roomDocRef('rules', 'current'), (snap) => {
+        if (snap.exists() && snap.data().rules) {
+          state.rules = { ...cloneRules(DEFAULT_RULES), ...snap.data().rules };
+          saveLocalCache();
+          render();
+        }
+      });
+
+      unsubRecords = onSnapshot(roomColRef('records'), (snap) => {
+        cloudReady = true;
+        setSyncPill(`即時同步 · ${roomId}`, 'live');
+        const list = [];
+        snap.forEach(d => list.push({ id: d.id, ...d.data() }));
+        state.records = list;
+        saveLocalCache();
+        render();
+      }, () => {
+        cloudReady = false;
+        setSyncPill(`離線/本機 · ${roomId}`, 'err');
+      });
     }
 
     function matchZones(addr) {
@@ -1062,7 +1284,7 @@
       if (Object.values(nextRules).some(arr => arr.length)) state.rules = nextRules;
     }
 
-    function importWorkbookBuffer(buf, fileName = '', appendMode = false) {
+    async function importWorkbookBuffer(buf, fileName = '', appendMode = false) {
       const wb = XLSX.read(buf, { type: 'array' });
       if (wb.Sheets['維護頁']) parseRulesFromSheet(wb.Sheets['維護頁']);
       const targetSheet = wb.Sheets['清運名冊'] ? '清運名冊' : wb.SheetNames[0];
@@ -1074,20 +1296,20 @@
         const maxIdx = state.records.reduce((m, r) => Math.max(m, Number(r.rawIndex) || 0), -1);
         const newRecords = filtered.map((r, i) => normalizeRow(r, maxIdx + 1 + i));
         state.records = state.records.concat(newRecords);
-        state.sourceFileName = state.sourceFileName
-          ? `${state.sourceFileName}、${nameToUse}`
-          : nameToUse;
-        saveState();
+        state.sourceFileName = state.sourceFileName ? `${state.sourceFileName}、${nameToUse}` : nameToUse;
         render();
-        showToast(`已追加 ${nameToUse}（+${newRecords.length} 筆，共 ${state.records.length} 筆）`);
+        await replaceAllRecordsInCloud(newRecords, true);
+        await pushMetaToCloud();
+        showToast(`已追加並同步 ${nameToUse}（+${newRecords.length} 筆）`);
       } else {
         state.sourceFileName = nameToUse;
         state.records = filtered.map((r, i) => normalizeRow(r, i));
         state.expandedIds = [];
         state.noteOpenIds = [];
-        saveState();
         render();
-        showToast(`已匯入 ${nameToUse}（${state.records.length} 筆）`);
+        await replaceAllRecordsInCloud(state.records, false);
+        await pushMetaToCloud();
+        showToast(`已匯入並同步 ${nameToUse}（${state.records.length} 筆）`);
       }
     }
 
@@ -1127,7 +1349,7 @@
       return sortRecords(list);
     }
 
-    function reorderVisibleRecords(fromId, toId) {
+    async function reorderVisibleRecords(fromId, toId) {
       if (!fromId || !toId || fromId === toId) return;
       const visible = getVisibleRecords();
       const fromIdx = visible.findIndex(r => r.id === fromId);
@@ -1142,30 +1364,26 @@
       const nextGlobalOrder = [];
       let vPtr = 0;
       for (const r of baseSorted) {
-        if (visibleSet.has(r.id)) {
-          nextGlobalOrder.push(visible[vPtr++]);
-        } else {
-          nextGlobalOrder.push(r);
-        }
+        nextGlobalOrder.push(visibleSet.has(r.id) ? visible[vPtr++] : r);
       }
       nextGlobalOrder.forEach((r, idx) => { r.rawIndex = idx; });
       state.records = nextGlobalOrder;
       state.sortMode = 'manual';
-      saveState();
       render();
-      showToast('已更新拖曳順序');
+      await replaceAllRecordsInCloud(state.records, false);
+      await pushMetaToCloud();
+      showToast('已更新並同步拖曳順序');
     }
 
-    function deleteRecordById(id) {
+    async function deleteRecordById(id) {
       const target = state.records.find(r => r.id === id);
       if (!target) return;
-      const ok = window.confirm(`確定要刪除地址「${target.address}」嗎？`);
-      if (!ok) return;
+      if (!window.confirm(`確定要刪除地址「${target.address}」嗎？`)) return;
       state.records = state.records.filter(r => r.id !== id);
       state.expandedIds = state.expandedIds.filter(x => x !== id);
       state.noteOpenIds = state.noteOpenIds.filter(x => x !== id);
-      saveState();
       render();
+      await deleteRecordFromCloud(id);
       showToast(`已刪除：${target.address}`);
     }
 
@@ -1185,9 +1403,7 @@
       toggleBtn.textContent = state.hideRowActions ? '顯示選項' : '隱藏選項';
       toggleBtn.classList.toggle('toggle-active', state.hideRowActions);
       document.getElementById('recordList').classList.toggle('hide-row-actions', state.hideRowActions);
-
-      const noteBtn = document.getElementById('openNoteBtn');
-      noteBtn.classList.toggle('has-note', Boolean(String(state.pdfNote || '').trim()));
+      document.getElementById('openNoteBtn').classList.toggle('has-note', Boolean(String(state.pdfNote || '').trim()));
     }
 
     function renderTabs() {
@@ -1208,9 +1424,7 @@
       const visible = getVisibleRecords();
       const doneCount = state.records.filter(r => r.done).length;
       document.getElementById('statsText').textContent = `共 ${state.records.length} 筆 · 已完成 ${doneCount}`;
-      document.getElementById('fileNameText').textContent = state.sourceFileName
-        ? `檔案：${state.sourceFileName}`
-        : '尚未匯入檔案';
+      document.getElementById('fileNameText').textContent = state.sourceFileName ? `檔案：${state.sourceFileName}` : '尚未匯入檔案';
 
       if (!visible.length) {
         listEl.innerHTML = `<div class="empty">尚無資料，請點「匯入 Excel/CSV」或「新增地址」。</div>`;
@@ -1221,7 +1435,7 @@
         const isOpen = state.expandedIds.includes(r.id);
         const isNoteOpen = state.noteOpenIds.includes(r.id);
         const hasNote = Boolean(String(r.note || '').trim());
-        const isMulti = r.zones.length > 1;
+        const isMulti = (r.zones || []).length > 1;
         const isSmall = isSmallOrderRecord(r);
         const roadStyle = getRoadStyle(r.address);
         const telHref = r.phone ? `tel:${r.phone.replace(/[^0-9+]/g, '')}` : '';
@@ -1239,7 +1453,7 @@
               </select>
               <div class="addr-col">
                 <a class="addr" href="${mapUrl}" target="_blank" rel="noopener noreferrer" title="點我開啟 Google 地圖" style="color:${escapeHtml(color)};text-decoration-color:${escapeHtml(strikeColor)}">${escapeHtml(r.address)}</a>
-                <span class="badge">${escapeHtml(r.manualZone || r.zones[0])}</span>
+                <span class="badge">${escapeHtml(r.manualZone || (r.zones && r.zones[0]) || '未分類')}</span>
                 ${roadStyle.road ? `<span class="badge road" style="background:#fff;color:${escapeHtml(roadStyle.text)}">${escapeHtml(roadStyle.road)}</span>` : ''}
                 ${isSmall ? `<span class="badge small">小單</span>` : ''}
                 ${r.isManual ? `<span class="badge manual">手動</span>` : ''}
@@ -1286,7 +1500,7 @@
       const fileLabel = state.sourceFileName ? ` · ${state.sourceFileName}` : '';
       const colsHtml = PRINT_ZONES.map(pz => {
         const items = sortRecords(
-          state.records.filter(r => (r.manualZone || r.zones[0]) === pz.key),
+          state.records.filter(r => (r.manualZone || (r.zones && r.zones[0])) === pz.key),
           state.sortMode
         );
         const rowsHtml = items.length
@@ -1301,62 +1515,20 @@
               `;
             }).join('')
           : `<div class="print-item">無資料</div>`;
-        return `
-          <div class="print-col">
-            <div class="print-col-head">${pz.label}（${items.length}）</div>
-            ${rowsHtml}
-          </div>
-        `;
+        return `<div class="print-col"><div class="print-col-head">${pz.label}（${items.length}）</div>${rowsHtml}</div>`;
       }).join('');
 
       const noteHtml = state.pdfNote
-        ? `
-          <div class="print-note-box">
-            <div class="print-note-head">備註</div>
-            <div class="print-note-content">${escapeHtml(state.pdfNote)}</div>
-          </div>
-        `
+        ? `<div class="print-note-box"><div class="print-note-head">備註</div><div class="print-note-content">${escapeHtml(state.pdfNote)}</div></div>`
         : '';
 
-      return `
-        <div class="print-title">清運路線表（${today}${escapeHtml(fileLabel)}）</div>
-        <div class="print-cols">${colsHtml}</div>
-        ${noteHtml}
-      `;
+      return `<div class="print-title">清運路線表（${today}${escapeHtml(fileLabel)}）</div><div class="print-cols">${colsHtml}</div>${noteHtml}`;
     }
 
     function buildStandalonePrintHtml() {
       const body = buildPrintMarkup();
       const docTitle = escapeHtml(getPrintTitle());
-      return `<!DOCTYPE html>
-<html lang="zh-Hant">
-<head>
-  <meta charset="UTF-8" />
-  <title>${docTitle}</title>
-  <style>
-    @page { size: A4 landscape; margin: 8mm; }
-    body { font-family: "Noto Sans TC", sans-serif; margin: 0; padding: 8mm; color: #161b22; }
-    .print-title { font-size: 13pt; font-weight: 700; margin: 0 0 8px 0; }
-    .print-cols { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; align-items: start; }
-    .print-col { border: 1px solid #475569; border-radius: 4px; padding: 6px; break-inside: avoid; }
-    .print-col-head { font-size: 11pt; font-weight: 700; padding: 3px 6px; margin-bottom: 5px; background: #e2e8f0; border-radius: 3px; }
-    .print-item { font-size: 9.5pt; line-height: 1.35; padding: 3px 4px; border-bottom: 1px dashed #cbd5e1; border-left: 3px solid transparent; word-break: break-word; font-weight: 600; }
-    .print-item:last-child { border-bottom: none; }
-    .print-prio { display: inline-block; min-width: 18px; text-align: center; font-weight: 700; margin-right: 4px; border: 1px solid #64748b; border-radius: 2px; padding: 0 2px; color: #161b22; background: #fff; }
-    .print-note-inline { display: block; font-size: 8.5pt; color: #475569; font-weight: 400; padding-left: 24px; }
-    .print-done { text-decoration: line-through; text-decoration-thickness: 2px; opacity: 0.72; }
-    .print-note-box { margin-top: 8px; border: 1px solid #475569; border-radius: 4px; padding: 6px 8px; background: #f8fafc; break-inside: avoid; }
-    .print-note-head { font-size: 10pt; font-weight: 700; margin-bottom: 3px; }
-    .print-note-content { font-size: 9.5pt; line-height: 1.4; white-space: pre-wrap; word-break: break-word; }
-    .no-print { margin-bottom: 10px; }
-    @media print { .no-print { display: none; } body { padding: 0; } }
-  </style>
-</head>
-<body>
-  <div class="no-print"><button onclick="window.print()">列印 / 另存為 PDF</button></div>
-  ${body}
-</body>
-</html>`;
+      return `<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="UTF-8" /><title>${docTitle}</title><style>@page{size:A4 landscape;margin:8mm;}body{font-family:"Noto Sans TC",sans-serif;margin:0;padding:8mm;color:#161b22;}.print-title{font-size:13pt;font-weight:700;margin:0 0 8px 0;}.print-cols{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;align-items:start;}.print-col{border:1px solid #475569;border-radius:4px;padding:6px;break-inside:avoid;}.print-col-head{font-size:11pt;font-weight:700;padding:3px 6px;margin-bottom:5px;background:#e2e8f0;border-radius:3px;}.print-item{font-size:9.5pt;line-height:1.35;padding:3px 4px;border-bottom:1px dashed #cbd5e1;border-left:3px solid transparent;word-break:break-word;font-weight:600;}.print-item:last-child{border-bottom:none;}.print-prio{display:inline-block;min-width:18px;text-align:center;font-weight:700;margin-right:4px;border:1px solid #64748b;border-radius:2px;padding:0 2px;color:#161b22;background:#fff;}.print-note-inline{display:block;font-size:8.5pt;color:#475569;font-weight:400;padding-left:24px;}.print-done{text-decoration:line-through;text-decoration-thickness:2px;opacity:.72;}.print-note-box{margin-top:8px;border:1px solid #475569;border-radius:4px;padding:6px 8px;background:#f8fafc;break-inside:avoid;}.print-note-head{font-size:10pt;font-weight:700;margin-bottom:3px;}.print-note-content{font-size:9.5pt;line-height:1.4;white-space:pre-wrap;word-break:break-word;}.no-print{margin-bottom:10px;}@media print{.no-print{display:none;}body{padding:0;}}</style></head><body><div class="no-print"><button onclick="window.print()">列印 / 另存為 PDF</button></div>${body}</body></html>`;
     }
 
     function openPrintTab() {
@@ -1370,9 +1542,7 @@
 
     function renderColorSwatches() {
       document.getElementById('newColorSwatches').innerHTML = COLORS.map(c => `
-        <button type="button" class="swatch-btn ${newSelectedColor === c.value ? 'selected' : ''}" data-color="${c.value}" style="background:#f8fafc;color:${c.value};border-color:${newSelectedColor === c.value ? c.value : '#cbd5e1'}">
-          ● ${c.label}
-        </button>
+        <button type="button" class="swatch-btn ${newSelectedColor === c.value ? 'selected' : ''}" data-color="${c.value}" style="background:#f8fafc;color:${c.value};border-color:${newSelectedColor === c.value ? c.value : '#cbd5e1'}">● ${c.label}</button>
       `).join('');
     }
 
@@ -1384,7 +1554,6 @@
       document.getElementById('printSheet').innerHTML = buildPrintMarkup();
     }
 
-    // 桌面版拖曳排序事件
     const recordListEl = document.getElementById('recordList');
     recordListEl.addEventListener('dragstart', (e) => {
       const card = e.target.closest('.row-card');
@@ -1394,98 +1563,85 @@
       e.dataTransfer.effectAllowed = 'move';
       e.dataTransfer.setData('text/plain', draggingId);
     });
-
     recordListEl.addEventListener('dragover', (e) => {
       e.preventDefault();
       const card = e.target.closest('.row-card');
       recordListEl.querySelectorAll('.drag-over').forEach(el => el.classList.remove('drag-over'));
-      if (card && card.getAttribute('data-id') !== draggingId) {
-        card.classList.add('drag-over');
-      }
+      if (card && card.getAttribute('data-id') !== draggingId) card.classList.add('drag-over');
     });
-
     recordListEl.addEventListener('dragleave', (e) => {
       const card = e.target.closest('.row-card');
       if (card) card.classList.remove('drag-over');
     });
-
     recordListEl.addEventListener('drop', (e) => {
       e.preventDefault();
       const targetCard = e.target.closest('.row-card');
-      recordListEl.querySelectorAll('.drag-over, .is-dragging').forEach(el => {
-        el.classList.remove('drag-over', 'is-dragging');
-      });
+      recordListEl.querySelectorAll('.drag-over, .is-dragging').forEach(el => el.classList.remove('drag-over', 'is-dragging'));
       if (!targetCard || !draggingId) return;
       const toId = targetCard.getAttribute('data-id');
       const fromId = draggingId;
       draggingId = null;
       reorderVisibleRecords(fromId, toId);
     });
-
     recordListEl.addEventListener('dragend', () => {
       draggingId = null;
-      recordListEl.querySelectorAll('.drag-over, .is-dragging').forEach(el => {
-        el.classList.remove('drag-over', 'is-dragging');
-      });
+      recordListEl.querySelectorAll('.drag-over, .is-dragging').forEach(el => el.classList.remove('drag-over', 'is-dragging'));
     });
 
-    // 手機觸控拖曳排序事件（僅限拖曳把手 ☰）
-    let touchDragId = null;
-    let touchTargetId = null;
-
+    let touchDragId = null, touchTargetId = null;
     recordListEl.addEventListener('touchstart', (e) => {
       const handle = e.target.closest('.drag-handle');
       if (!handle) return;
       const card = handle.closest('.row-card');
       if (!card) return;
-      touchDragId = card.getAttribute('data-id');
-      touchTargetId = touchDragId;
+      touchDragId = touchTargetId = card.getAttribute('data-id');
       card.classList.add('is-dragging');
     }, { passive: true });
-
     recordListEl.addEventListener('touchmove', (e) => {
       if (!touchDragId) return;
       e.preventDefault();
       const touch = e.touches[0];
-      const el = document.elementFromPoint(touch.clientX, touch.clientY);
-      const targetCard = el ? el.closest('.row-card') : null;
+      const targetCard = document.elementFromPoint(touch.clientX, touch.clientY)?.closest('.row-card');
       recordListEl.querySelectorAll('.drag-over').forEach(c => c.classList.remove('drag-over'));
       if (targetCard) {
         const tid = targetCard.getAttribute('data-id');
-        if (tid !== touchDragId) {
-          targetCard.classList.add('drag-over');
-          touchTargetId = tid;
-        } else {
-          touchTargetId = touchDragId;
-        }
+        if (tid !== touchDragId) { targetCard.classList.add('drag-over'); touchTargetId = tid; }
+        else touchTargetId = touchDragId;
       }
     }, { passive: false });
-
     recordListEl.addEventListener('touchend', () => {
       if (!touchDragId) return;
-      recordListEl.querySelectorAll('.drag-over, .is-dragging').forEach(c => {
-        c.classList.remove('drag-over', 'is-dragging');
-      });
-      const fromId = touchDragId;
-      const toId = touchTargetId;
-      touchDragId = null;
-      touchTargetId = null;
-      if (fromId && toId && fromId !== toId) {
-        reorderVisibleRecords(fromId, toId);
-      }
+      recordListEl.querySelectorAll('.drag-over, .is-dragging').forEach(c => c.classList.remove('drag-over', 'is-dragging'));
+      const fromId = touchDragId, toId = touchTargetId;
+      touchDragId = touchTargetId = null;
+      if (fromId && toId && fromId !== toId) reorderVisibleRecords(fromId, toId);
+    });
+
+    document.getElementById('openRoomBtn').addEventListener('click', () => {
+      document.getElementById('roomInput').value = roomId;
+      document.getElementById('roomModal').classList.add('open');
+      document.getElementById('roomInput').focus();
+    });
+    document.getElementById('saveRoomBtn').addEventListener('click', () => {
+      const val = document.getElementById('roomInput').value.trim();
+      if (!val) return showToast('請輸入房間代碼');
+      roomId = val;
+      localStorage.setItem(`${STORAGE_KEY}_room`, roomId);
+      document.getElementById('roomModal').classList.remove('open');
+      bindRoomListeners();
+      showToast(`已切換至房間：${roomId}`);
     });
 
     document.getElementById('excelInput').addEventListener('change', async (e) => {
       const file = e.target.files?.[0];
       if (!file) return;
-      importWorkbookBuffer(await file.arrayBuffer(), file.name, false);
+      await importWorkbookBuffer(await file.arrayBuffer(), file.name, false);
       e.target.value = '';
     });
-
     document.getElementById('appendExcelInput').addEventListener('change', async (e) => {
       const file = e.target.files?.[0];
       if (!file) return;
-      importWorkbookBuffer(await file.arrayBuffer(), file.name, true);
+      await importWorkbookBuffer(await file.arrayBuffer(), file.name, true);
       e.target.value = '';
     });
 
@@ -1499,47 +1655,39 @@
       document.getElementById('addModal').classList.add('open');
       document.getElementById('newAddrInput').focus();
     });
-
     document.getElementById('newColorSwatches').addEventListener('click', (e) => {
       const btn = e.target.closest('[data-color]');
       if (!btn) return;
       newSelectedColor = btn.getAttribute('data-color');
       renderColorSwatches();
     });
-
-    document.getElementById('confirmAddBtn').addEventListener('click', () => {
+    document.getElementById('confirmAddBtn').addEventListener('click', async () => {
       const address = document.getElementById('newAddrInput').value.trim();
       if (!address) return showToast('請先輸入地址');
       const zoneChoice = document.getElementById('newZoneSelect').value;
       const prioRaw = document.getElementById('newPrioInput').value.trim();
       const items = document.getElementById('newItemsInput').value.trim();
       const matched = matchZones(address);
-      const manualZone = zoneChoice === 'AUTO' ? matched[0] : zoneChoice;
       const maxIdx = state.records.reduce((m, r) => Math.max(m, Number(r.rawIndex) || 0), -1);
       const roadStyle = getRoadStyle(address);
-
-      state.records.push({
+      const rec = {
         id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
         date: new Date().toLocaleDateString('zh-TW'),
-        name: '',
-        phone: '',
-        address,
-        items,
-        note: '',
+        name: '', phone: '', address, items, note: '',
         zones: matched,
-        manualZone,
+        manualZone: zoneChoice === 'AUTO' ? matched[0] : zoneChoice,
         color: newSelectedColor === COLORS[0].value ? roadStyle.text : newSelectedColor,
         strikeColor: STRIKE_COLORS[0].value,
         done: false,
         priority: prioRaw === '' ? '' : Math.max(1, parseInt(prioRaw, 10) || ''),
         isManual: true,
         rawIndex: maxIdx + 1
-      });
-
-      saveState();
+      };
+      state.records.push(rec);
       document.getElementById('addModal').classList.remove('open');
       render();
-      showToast('已加入地址（排在最下面）');
+      await upsertRecordToCloud(rec);
+      showToast('已新增並同步地址');
     });
 
     document.getElementById('openNoteBtn').addEventListener('click', () => {
@@ -1547,22 +1695,18 @@
       document.getElementById('noteModal').classList.add('open');
       document.getElementById('noteModalInput').focus();
     });
-
-    document.getElementById('saveNoteBtn').addEventListener('click', () => {
+    document.getElementById('saveNoteBtn').addEventListener('click', async () => {
       state.pdfNote = document.getElementById('noteModalInput').value;
-      saveState();
-      document.getElementById('printSheet').innerHTML = buildPrintMarkup();
-      syncHeaderButtons();
       document.getElementById('noteModal').classList.remove('open');
-      showToast('已儲存備註');
+      render();
+      await pushMetaToCloud();
+      showToast('已儲存並同步備註');
     });
-
-    document.getElementById('clearNoteBtn').addEventListener('click', () => {
+    document.getElementById('clearNoteBtn').addEventListener('click', async () => {
       document.getElementById('noteModalInput').value = '';
       state.pdfNote = '';
-      saveState();
-      document.getElementById('printSheet').innerHTML = buildPrintMarkup();
-      syncHeaderButtons();
+      render();
+      await pushMetaToCloud();
       showToast('已清除備註');
     });
 
@@ -1573,60 +1717,45 @@
       document.getElementById('fallbackPrintBody').innerHTML = markup;
       document.getElementById('printFallbackModal').classList.add('open');
     });
-
     document.getElementById('confirmPrintBtn').addEventListener('click', () => {
       const markup = buildPrintMarkup();
       document.getElementById('printSheet').innerHTML = markup;
-      if (window.self !== window.top) {
-        showToast('內嵌框無法直接列印，請改按「開新分頁列印」');
-        return;
-      }
+      if (window.self !== window.top) return showToast('內嵌框無法直接列印，請改按「開新分頁列印」');
       const prevTitle = document.title;
       document.title = getPrintTitle();
-      const restoreTitle = () => { document.title = prevTitle; };
-      window.addEventListener('afterprint', restoreTitle, { once: true });
-      try {
-        window.print();
-      } catch (err) {
-        restoreTitle();
-        showToast('已改開預覽，請按「開新分頁列印」');
-      } finally {
-        setTimeout(restoreTitle, 1500);
-      }
+      const restore = () => { document.title = prevTitle; };
+      window.addEventListener('afterprint', restore, { once: true });
+      try { window.print(); } catch (e) { restore(); } finally { setTimeout(restore, 1500); }
     });
-
     document.getElementById('openPrintTabBtn').addEventListener('click', () => {
       document.getElementById('printSheet').innerHTML = buildPrintMarkup();
       openPrintTab();
     });
 
-    document.getElementById('toggleRowActionsBtn').addEventListener('click', () => {
+    document.getElementById('toggleRowActionsBtn').addEventListener('click', async () => {
       state.hideRowActions = !state.hideRowActions;
-      saveState();
       syncHeaderButtons();
+      await pushMetaToCloud();
       showToast(state.hideRowActions ? '已隱藏每筆選項' : '已顯示每筆選項');
     });
 
     document.getElementById('openRulesBtn').addEventListener('click', () => {
       document.getElementById('rulesForm').innerHTML = ['367', '62', '康寧區', '橫科區'].map(z => `
-        <label><strong>${z}</strong>
-          <textarea class="code-area" data-rule-zone="${z}">${(state.rules[z] || []).join('\n')}</textarea>
-        </label>
+        <label><strong>${z}</strong><textarea class="code-area" data-rule-zone="${z}">${(state.rules[z] || []).join('\n')}</textarea></label>
       `).join('');
       document.getElementById('rulesModal').classList.add('open');
     });
-
-    document.getElementById('saveRulesBtn').addEventListener('click', () => {
+    document.getElementById('saveRulesBtn').addEventListener('click', async () => {
       document.querySelectorAll('[data-rule-zone]').forEach(ta => {
         state.rules[ta.getAttribute('data-rule-zone')] = ta.value.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
       });
       reclassifyAll();
-      saveState();
       document.getElementById('rulesModal').classList.remove('open');
       render();
-      showToast('規則已更新');
+      await pushRulesToCloud();
+      await replaceAllRecordsInCloud(state.records, false);
+      showToast('規則已更新並同步');
     });
-
     document.getElementById('resetRulesBtn').addEventListener('click', () => {
       state.rules = cloneRules(DEFAULT_RULES);
       document.querySelectorAll('[data-rule-zone]').forEach(ta => {
@@ -1638,98 +1767,93 @@
       btn.addEventListener('click', () => document.getElementById(btn.getAttribute('data-close')).classList.remove('open'));
     });
 
-    document.getElementById('clearOrderBtn').addEventListener('click', () => {
+    document.getElementById('clearOrderBtn').addEventListener('click', async () => {
       state.records.forEach(r => r.priority = '');
-      saveState();
       render();
+      await replaceAllRecordsInCloud(state.records, false);
       showToast('已清除標註');
     });
 
-    document.getElementById('sortModeSelect').addEventListener('change', (e) => {
+    document.getElementById('sortModeSelect').addEventListener('change', async (e) => {
       state.sortMode = e.target.value;
-      saveState();
       render();
+      await pushMetaToCloud();
     });
 
     document.getElementById('zoneTabs').addEventListener('click', (e) => {
       const tab = e.target.closest('[data-zone]');
       if (!tab) return;
       state.activeZone = tab.getAttribute('data-zone');
-      saveState();
+      saveLocalCache();
       render();
     });
 
+    let noteTimer = null;
     recordListEl.addEventListener('input', (e) => {
       if (e.target.getAttribute('data-action') !== 'quickNote') return;
       const card = e.target.closest('.row-card');
-      if (!card) return;
-      const rec = state.records.find(r => r.id === card.getAttribute('data-id'));
+      const rec = state.records.find(r => r.id === card?.getAttribute('data-id'));
       if (!rec) return;
       rec.note = e.target.value;
-      saveState();
       const noteBtn = card.querySelector('[data-action="noteToggle"]');
       if (noteBtn) noteBtn.classList.toggle('has-note', Boolean(rec.note.trim()));
       document.getElementById('printSheet').innerHTML = buildPrintMarkup();
+      clearTimeout(noteTimer);
+      noteTimer = setTimeout(() => patchRecordToCloud(rec.id, { note: rec.note }), 350);
     });
 
-    recordListEl.addEventListener('click', (e) => {
+    recordListEl.addEventListener('click', async (e) => {
       const card = e.target.closest('.row-card');
-      if (!card) return;
-      const recId = card.getAttribute('data-id');
-      const rec = state.records.find(r => r.id === recId);
+      const rec = state.records.find(r => r.id === card?.getAttribute('data-id'));
       if (!rec) return;
       const action = e.target.getAttribute('data-action');
       if (action === 'done') {
         rec.done = !rec.done;
-        saveState();
         render();
+        await patchRecordToCloud(rec.id, { done: rec.done });
       } else if (action === 'detail') {
-        if (state.expandedIds.includes(rec.id)) {
-          state.expandedIds = state.expandedIds.filter(x => x !== rec.id);
-        } else {
-          state.expandedIds.push(rec.id);
-        }
+        state.expandedIds = state.expandedIds.includes(rec.id)
+          ? state.expandedIds.filter(x => x !== rec.id)
+          : [...state.expandedIds, rec.id];
         render();
       } else if (action === 'noteToggle') {
-        if (state.noteOpenIds.includes(rec.id)) {
-          state.noteOpenIds = state.noteOpenIds.filter(x => x !== rec.id);
-        } else {
-          state.noteOpenIds.push(rec.id);
-        }
+        state.noteOpenIds = state.noteOpenIds.includes(rec.id)
+          ? state.noteOpenIds.filter(x => x !== rec.id)
+          : [...state.noteOpenIds, rec.id];
         render();
       } else if (action === 'delete') {
-        deleteRecordById(rec.id);
+        await deleteRecordById(rec.id);
       }
     });
 
-    recordListEl.addEventListener('change', (e) => {
+    recordListEl.addEventListener('change', async (e) => {
       const card = e.target.closest('.row-card');
-      if (!card) return;
-      const rec = state.records.find(r => r.id === card.getAttribute('data-id'));
+      const rec = state.records.find(r => r.id === card?.getAttribute('data-id'));
       if (!rec) return;
       const action = e.target.getAttribute('data-action');
       if (action === 'prio') {
         const v = e.target.value.trim();
         rec.priority = v === '' ? '' : Math.max(1, parseInt(v, 10) || '');
-        saveState();
         render();
+        await patchRecordToCloud(rec.id, { priority: rec.priority });
       } else if (action === 'zone') {
         rec.manualZone = e.target.value;
-        saveState();
         render();
+        await patchRecordToCloud(rec.id, { manualZone: rec.manualZone });
       } else if (action === 'color') {
         rec.color = e.target.value;
-        saveState();
         render();
+        await patchRecordToCloud(rec.id, { color: rec.color });
       } else if (action === 'strikeColor') {
         rec.strikeColor = e.target.value;
-        saveState();
         render();
+        await patchRecordToCloud(rec.id, { strikeColor: rec.strikeColor });
       }
     });
 
-    loadState();
+    loadLocalCache();
     render();
+    bindRoomListeners();
   </script>
 </body>
 </html>
