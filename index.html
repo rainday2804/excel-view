@@ -584,12 +584,6 @@
       resize: vertical;
     }
 
-    .rule-grid {
-      display: grid;
-      grid-template-columns: 1fr;
-      gap: 8px;
-    }
-
     .toast {
       position: fixed;
       bottom: 14px;
@@ -856,19 +850,6 @@
     </div>
   </div>
 
-  <!-- 維護頁規則 Modal -->
-  <div class="modal-backdrop" id="rulesModal">
-    <div class="modal">
-      <h3>維護頁分區規則（每行一條關鍵字或正則）</h3>
-      <div class="rule-grid" id="rulesForm"></div>
-      <div class="btn-row">
-        <button id="saveRulesBtn" type="button" class="primary">儲存並重新分區</button>
-        <button id="resetRulesBtn" type="button">還原預設</button>
-        <button type="button" data-close="rulesModal">關閉</button>
-      </div>
-    </div>
-  </div>
-
   <!-- 全域 PDF 備註 Modal -->
   <div class="modal-backdrop" id="noteModal">
     <div class="modal">
@@ -1020,30 +1001,8 @@
       { text: '#57534e', bg: '#f5f5f4', border: '#a8a29e' }
     ];
 
-    const DEFAULT_RULES = {
-      '367': [
-        '樟樹一路', '樟樹二路', '工建路', '山光路', '大同路一段', '光復街', '同興路',
-        '中興路[^\\d]*(1|3|5|7|9|11|13|15|17|19|21|23|25|27)(號|巷|弄|之|$|[^0-9])',
-        '中興路[^\\d]*(2|4|6|8|10|12|14|16|18|20|22|24|26|28|30|32|34|36|38|40|42|44|46|48|50|52|54|56|58|60)(號|巷|弄|之|$|[^0-9])',
-        '康寧街885巷'
-      ],
-      '62': [
-        '福德路', '福德一路', '福德二路', '福德三路', '南陽街', '環河路', '吉林街',
-        '同興路', '中興路29號後', '中興路64號後', '中興路'
-      ],
-      '康寧區': [
-        '伯爵街', '翠峰街', '康寧街(?:$|(?:[^8]|8[^8]|88[^5])|885\\d+)',
-        '湖前街', '湖東街', '明峰街', '民族一街', '民族二街', '民族三街',
-        '民族四街', '民族五街', '民族六街', '三民街', '忠一街', '忠二街', '忠三街',
-        '中興路[^\\d]*(228|23[02468]|2[468][02468]|2[579][02468]|[3-9][0-9][02468]|[1-9][0-9]{2,}[02468])(號|巷|弄|之|$|[^0-9])',
-        '中興路[^\\d]*(19[579]|2[0-9][13579]|[3-9][0-9][13579]|[1-9][0-9]{2,}[13579])(號|巷|弄|之|$|[^0-9])',
-        '連峰街[^\\d]*(1|2|3|4|5|6|7|8)(號|巷|弄|之|$|[^0-9])'
-      ],
-      '橫科區': [
-        '東勢街', '北勢街', '南勢街', '林森街', '宜興街', '合順街', '國興街',
-        '福山街', '弘道街', '力行街', '橫科路', '民權街一段', '民權街二段'
-      ]
-    };
+    // 分區規則已移至 rules.html 與 Firestore rooms/<roomId>/rules/current，此處僅留空殼保底
+    const EMPTY_RULES = { '367': [], '62': [], '康寧區': [], '橫科區': [] };
 
     const urlRoom = new URLSearchParams(window.location.search).get('room');
     let roomId = (urlRoom || localStorage.getItem(`${STORAGE_KEY}_room`) || 'xizhi-default').trim() || 'xizhi-default';
@@ -1055,7 +1014,7 @@
       sourceFileName: '',
       pdfNote: '',
       expandedIds: [],
-      rules: cloneRules(DEFAULT_RULES),
+      rules: cloneRules(EMPTY_RULES),
       records: []
     };
 
@@ -1152,7 +1111,7 @@
           hideRowActions: Boolean(parsed.hideRowActions),
           sourceFileName: parsed.sourceFileName || '',
           pdfNote: parsed.pdfNote || '',
-          rules: { ...cloneRules(DEFAULT_RULES), ...(parsed.rules || {}) },
+          rules: { ...cloneRules(EMPTY_RULES), ...(parsed.rules || {}) },
           records: Array.isArray(parsed.records) ? parsed.records : []
         };
       } catch (e) {}
@@ -1167,19 +1126,6 @@
           hideRowActions: state.hideRowActions,
           sourceFileName: state.sourceFileName,
           pdfNote: state.pdfNote,
-          updatedAt: Date.now()
-        }, { merge: true });
-      } catch (e) {
-        setSyncPill(`同步失敗 · ${roomId}`, 'err');
-      }
-    }
-
-    async function pushRulesToCloud() {
-      saveLocalCache();
-      if (!cloudReady) return;
-      try {
-        await setDoc(roomDocRef('rules', 'current'), {
-          rules: state.rules,
           updatedAt: Date.now()
         }, { merge: true });
       } catch (e) {
@@ -1276,7 +1222,7 @@
 
       unsubRules = onSnapshot(roomDocRef('rules', 'current'), (snap) => {
         if (snap.exists() && snap.data().rules) {
-          state.rules = { ...cloneRules(DEFAULT_RULES), ...snap.data().rules };
+          state.rules = { ...cloneRules(EMPTY_RULES), ...snap.data().rules };
           saveLocalCache();
           if (!editingRowNoteId) render();
         }
@@ -1314,14 +1260,6 @@
         }
       }
       return matched.length ? matched : ['未分類'];
-    }
-
-    function reclassifyAll() {
-      state.records.forEach(r => {
-        const m = matchZones(r.address);
-        r.zones = m;
-        if (!r.manualZone || !m.includes(r.manualZone)) r.manualZone = m[0];
-      });
     }
 
     function isSmallOrder(address, items, note) {
@@ -1446,7 +1384,7 @@
     function getVisibleRecords() {
       const list = state.records.filter(r => {
         if (state.activeZone === 'ALL') return true;
-        return r.manualZone === state.activeZone || r.zones.includes(state.activeZone);
+        return r.manualZone === state.activeZone || (r.zones || []).includes(state.activeZone);
       });
       return sortRecords(list);
     }
@@ -1511,7 +1449,7 @@
       const counts = { ALL: state.records.length };
       ZONES.forEach(z => counts[z] = 0);
       state.records.forEach(r => {
-        const z = r.manualZone || r.zones[0] || '未分類';
+        const z = r.manualZone || (r.zones && r.zones[0]) || '未分類';
         counts[z] = (counts[z] || 0) + 1;
       });
       const items = [['ALL', `全部(${counts.ALL || 0})`], ...ZONES.map(z => [z, `${z}(${counts[z] || 0})`])];
@@ -1604,8 +1542,7 @@
 
     function renderExportZoneChecklist() {
       const keys = getExportableZoneKeys();
-      const validSelected = selectedExportZones.filter(k => keys.includes(k));
-      selectedExportZones = validSelected;
+      selectedExportZones = selectedExportZones.filter(k => keys.includes(k));
       document.getElementById('exportZoneChecklist').innerHTML = keys.map(k => {
         const count = state.records.filter(r => (r.manualZone || (r.zones && r.zones[0]) || '未分類') === k).length;
         const checked = selectedExportZones.includes(k) ? 'checked' : '';
@@ -1883,6 +1820,10 @@
       showToast('已新增並同步地址');
     });
 
+    document.getElementById('openRulesBtn').addEventListener('click', () => {
+      window.open(`./rules.html?room=${encodeURIComponent(roomId)}`, '_blank', 'noopener,noreferrer');
+    });
+
     document.getElementById('openNoteBtn').addEventListener('click', () => {
       document.getElementById('noteModalInput').value = state.pdfNote || '';
       document.getElementById('noteModal').classList.add('open');
@@ -1966,30 +1907,6 @@
       syncHeaderButtons();
       await pushMetaToCloud();
       showToast(state.hideRowActions ? '已隱藏每筆選項' : '已顯示每筆選項');
-    });
-
-    document.getElementById('openRulesBtn').addEventListener('click', () => {
-      document.getElementById('rulesForm').innerHTML = ['367', '62', '康寧區', '橫科區'].map(z => `
-        <label><strong>${z}</strong><textarea class="code-area" data-rule-zone="${z}">${(state.rules[z] || []).join('\n')}</textarea></label>
-      `).join('');
-      document.getElementById('rulesModal').classList.add('open');
-    });
-    document.getElementById('saveRulesBtn').addEventListener('click', async () => {
-      document.querySelectorAll('[data-rule-zone]').forEach(ta => {
-        state.rules[ta.getAttribute('data-rule-zone')] = ta.value.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
-      });
-      reclassifyAll();
-      document.getElementById('rulesModal').classList.remove('open');
-      render();
-      await pushRulesToCloud();
-      await replaceAllRecordsInCloud(state.records, false);
-      showToast('規則已更新並同步');
-    });
-    document.getElementById('resetRulesBtn').addEventListener('click', () => {
-      state.rules = cloneRules(DEFAULT_RULES);
-      document.querySelectorAll('[data-rule-zone]').forEach(ta => {
-        ta.value = (state.rules[ta.getAttribute('data-rule-zone')] || []).join('\n');
-      });
     });
 
     document.querySelectorAll('[data-close]').forEach(btn => {
