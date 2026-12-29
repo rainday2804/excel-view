@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
   <title>清運分區小幫手（即時同步版）</title>
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
   <style>
     :root {
       --bg: #f3f5f8;
@@ -99,6 +100,15 @@
       color: var(--danger);
     }
 
+    .device-dot {
+      display: inline-block;
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      margin-right: 4px;
+      vertical-align: middle;
+    }
+
     .meta-right {
       display: flex;
       flex-direction: column;
@@ -176,6 +186,12 @@
     button.pdf-btn {
       background: #0f766e;
       border-color: #0f766e;
+      color: #fff;
+    }
+
+    button.jpg-btn {
+      background: #0369a1;
+      border-color: #0369a1;
       color: #fff;
     }
 
@@ -418,31 +434,15 @@
       font-size: 12px;
     }
 
-    .note-box {
-      border-top: 1px dashed var(--border);
-      padding-top: 6px;
-      display: none;
-      padding-left: 86px;
-    }
-
-    .note-box.open {
-      display: block;
-    }
-
-    .quick-note-input {
-      width: 100%;
-      height: 32px;
-      padding: 4px 8px;
-      border-radius: 6px;
-      border: 1px solid #cbd5e1;
+    .note-preview {
+      font-size: 12px;
+      color: #334155;
       background: #f8fafc;
-      font-size: 12.5px;
-    }
-
-    .quick-note-input:focus {
-      outline: none;
-      border-color: var(--primary);
-      background: #fff;
+      border-left: 3px solid var(--primary);
+      padding: 3px 8px;
+      border-radius: 4px;
+      margin-left: 86px;
+      overflow-wrap: anywhere;
     }
 
     .details {
@@ -534,6 +534,26 @@
       font-weight: 400;
     }
 
+    .zone-check-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      padding: 8px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: #f8fafc;
+    }
+
+    .zone-check-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
     .swatch-row {
       display: flex;
       flex-wrap: wrap;
@@ -599,6 +619,17 @@
       display: none;
     }
 
+    .jpg-stage {
+      position: fixed;
+      left: -99999px;
+      top: 0;
+      width: 1280px;
+      background: #ffffff;
+      padding: 16px;
+      color: #161b22;
+      z-index: -1;
+    }
+
     .print-title {
       font-size: 13pt;
       font-weight: 700;
@@ -610,6 +641,14 @@
       grid-template-columns: repeat(3, 1fr);
       gap: 8px;
       align-items: start;
+    }
+
+    .print-cols.cols-2 {
+      grid-template-columns: repeat(2, 1fr);
+    }
+
+    .print-cols.cols-1 {
+      grid-template-columns: 1fr;
     }
 
     .print-col {
@@ -700,7 +739,7 @@
       body {
         background: #fff;
       }
-      .app, .modal-backdrop, .toast {
+      .app, .modal-backdrop, .toast, .jpg-stage {
         display: none !important;
       }
       .print-sheet {
@@ -730,7 +769,7 @@
         <input id="appendExcelInput" type="file" accept=".xlsx,.xls,.csv" />
         <button id="openAddBtn" type="button" class="add-btn">新增地址</button>
         <button id="openRulesBtn" type="button">維護頁</button>
-        <button id="exportPdfBtn" type="button" class="pdf-btn">匯出 PDF</button>
+        <button id="exportPdfBtn" type="button" class="pdf-btn">匯出 PDF / JPG</button>
         <button id="openNoteBtn" type="button" class="note-top-btn">備註</button>
         <button id="openRoomBtn" type="button">房間</button>
       </div>
@@ -830,10 +869,10 @@
     </div>
   </div>
 
-  <!-- 備註編輯 Modal -->
+  <!-- 全域 PDF 備註 Modal -->
   <div class="modal-backdrop" id="noteModal">
     <div class="modal">
-      <h3>列印 / PDF 備註（會顯示在 3 區下方）</h3>
+      <h3>列印 / PDF 備註（會顯示在分區下方）</h3>
       <div class="field-group">
         <label for="noteModalInput">備註內容</label>
         <textarea id="noteModalInput" class="code-area" style="min-height:110px;" placeholder="例如：今天下午 2 點先清大型床墊、中興路注意施工"></textarea>
@@ -846,12 +885,36 @@
     </div>
   </div>
 
-  <!-- 匯出 PDF 預覽 Modal -->
+  <!-- 單筆地址備註彈窗（避免即時同步搶字） -->
+  <div class="modal-backdrop" id="rowNoteModal">
+    <div class="modal">
+      <h3 id="rowNoteModalTitle">編輯地址備註</h3>
+      <div class="field-group">
+        <label for="rowNoteTextarea">輸入期間已暫停遠端覆蓋，按儲存後才會同步</label>
+        <textarea id="rowNoteTextarea" class="code-area" style="min-height:110px;" placeholder="輸入備註..."></textarea>
+      </div>
+      <div class="btn-row">
+        <button id="saveRowNoteBtn" type="button" class="primary">儲存並同步</button>
+        <button id="cancelRowNoteBtn" type="button">關閉</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 匯出 PDF / JPG 預覽與分區勾選 Modal -->
   <div class="modal-backdrop" id="printFallbackModal">
-    <div class="modal" style="width: min(96vw, 900px);">
-      <h3>匯出 PDF 預覽（A4 橫向 3 欄）</h3>
+    <div class="modal" style="width: min(96vw, 920px);">
+      <h3>匯出 PDF / JPG 預覽（可自選分區）</h3>
+      <div class="zone-check-bar">
+        <div id="exportZoneChecklist" style="display:flex;flex-wrap:wrap;gap:10px;flex:1 1 auto;"></div>
+        <div class="btn-row">
+          <button type="button" class="mini-btn" id="presetThreeZonesBtn">預設 3 區</button>
+          <button type="button" class="mini-btn" id="selectAllExportZonesBtn">全選</button>
+          <button type="button" class="mini-btn" id="clearExportZonesBtn">全不選</button>
+        </div>
+      </div>
       <div id="fallbackPrintBody" style="background:#fff;padding:8px;border:1px solid var(--border);border-radius:8px;overflow-x:auto;"></div>
       <div class="btn-row">
+        <button id="exportJpgBtn" type="button" class="jpg-btn">匯出 JPG</button>
         <button id="confirmPrintBtn" type="button" class="pdf-btn">直接列印 / 存 PDF</button>
         <button id="openPrintTabBtn" type="button" class="primary">開新分頁列印</button>
         <button type="button" data-close="printFallbackModal">關閉</button>
@@ -859,8 +922,10 @@
     </div>
   </div>
 
-  <!-- 列印 / 匯出 PDF 3 欄版面 -->
+  <!-- 列印 / 匯出 PDF 版面 -->
   <div class="print-sheet" id="printSheet"></div>
+  <!-- 匯出 JPG 專用版面 -->
+  <div class="jpg-stage" id="jpgStage"></div>
 
   <div class="toast" id="toast"></div>
 
@@ -889,12 +954,40 @@
     };
 
     const STORAGE_KEY = 'route_zone_simple_pdf_v9';
+    const DEVICE_ID_KEY = `${STORAGE_KEY}_device_id`;
+    const DEVICE_STRIKE_KEY = `${STORAGE_KEY}_device_strike_color`;
+    const DEVICE_STRIKE_PALETTE = ['#dc2626', '#1d4ed8', '#15803d', '#c2410c', '#7e22ce'];
+
+    function getDeviceId() {
+      let id = localStorage.getItem(DEVICE_ID_KEY);
+      if (!id) {
+        id = `dev_${Math.random().toString(36).slice(2, 8)}`;
+        localStorage.setItem(DEVICE_ID_KEY, id);
+      }
+      return id;
+    }
+
+    function getDeviceStrikeColor() {
+      let color = localStorage.getItem(DEVICE_STRIKE_KEY);
+      if (!color) {
+        const id = getDeviceId();
+        let hash = 0;
+        for (let i = 0; i < id.length; i++) hash = (hash * 31 + id.charCodeAt(i)) >>> 0;
+        color = DEVICE_STRIKE_PALETTE[hash % DEVICE_STRIKE_PALETTE.length];
+        localStorage.setItem(DEVICE_STRIKE_KEY, color);
+      }
+      return color;
+    }
+
     const ZONES = ['367', '62', '康寧區', '橫科區', '未分類'];
-    const PRINT_ZONES = [
-      { key: '367', label: '367區' },
-      { key: '康寧區', label: '康寧區' },
-      { key: '橫科區', label: '橫科區' }
-    ];
+    const DEFAULT_PRINT_ZONE_KEYS = ['367', '康寧區', '橫科區'];
+    const ZONE_LABELS = {
+      '367': '367區',
+      '62': '62區',
+      '康寧區': '康寧區',
+      '橫科區': '橫科區',
+      '未分類': '未分類'
+    };
     const COLORS = [
       { value: '#161b22', label: '黑' },
       { value: '#dc2626', label: '紅' },
@@ -962,17 +1055,20 @@
       sourceFileName: '',
       pdfNote: '',
       expandedIds: [],
-      noteOpenIds: [],
       rules: cloneRules(DEFAULT_RULES),
       records: []
     };
 
+    let selectedExportZones = DEFAULT_PRINT_ZONE_KEYS.slice();
     let newSelectedColor = COLORS[0].value;
     let draggingId = null;
     let unsubRecords = null;
     let unsubMeta = null;
     let unsubRules = null;
     let cloudReady = false;
+
+    let editingRowNoteId = null;
+    let pendingRemoteRecords = null;
 
     const app = initializeApp(firebaseConfig);
     const db = getFirestore(app);
@@ -987,7 +1083,8 @@
 
     function setSyncPill(text, mode = '') {
       const el = document.getElementById('syncStatusPill');
-      el.textContent = text;
+      const dotColor = getDeviceStrikeColor();
+      el.innerHTML = `<span class="device-dot" style="background:${dotColor}"></span>${escapeHtml(text)}`;
       el.className = `sync-pill ${mode}`.trim();
     }
 
@@ -1055,7 +1152,6 @@
           hideRowActions: Boolean(parsed.hideRowActions),
           sourceFileName: parsed.sourceFileName || '',
           pdfNote: parsed.pdfNote || '',
-          noteOpenIds: [],
           rules: { ...cloneRules(DEFAULT_RULES), ...(parsed.rules || {}) },
           records: Array.isArray(parsed.records) ? parsed.records : []
         };
@@ -1158,6 +1254,7 @@
       if (unsubMeta) unsubMeta();
       if (unsubRules) unsubRules();
 
+      pendingRemoteRecords = null;
       setSyncPill(`連線中 · ${roomId}`, '');
 
       unsubMeta = onSnapshot(roomDocRef('meta', 'current'), (snap) => {
@@ -1170,7 +1267,7 @@
           if (typeof m.sourceFileName === 'string') state.sourceFileName = m.sourceFileName;
           if (typeof m.pdfNote === 'string') state.pdfNote = m.pdfNote;
           saveLocalCache();
-          render();
+          if (!editingRowNoteId) render();
         }
       }, () => {
         cloudReady = false;
@@ -1181,7 +1278,7 @@
         if (snap.exists() && snap.data().rules) {
           state.rules = { ...cloneRules(DEFAULT_RULES), ...snap.data().rules };
           saveLocalCache();
-          render();
+          if (!editingRowNoteId) render();
         }
       });
 
@@ -1190,6 +1287,11 @@
         setSyncPill(`即時同步 · ${roomId}`, 'live');
         const list = [];
         snap.forEach(d => list.push({ id: d.id, ...d.data() }));
+
+        if (editingRowNoteId) {
+          pendingRemoteRecords = list;
+          return;
+        }
         state.records = list;
         saveLocalCache();
         render();
@@ -1252,8 +1354,9 @@
         zones,
         manualZone: zones[0],
         color: defaultColor,
-        strikeColor: STRIKE_COLORS[0].value,
+        strikeColor: getDeviceStrikeColor(),
         done: false,
+        doneByDevice: '',
         priority: '',
         isManual: false,
         rawIndex: idx
@@ -1305,7 +1408,6 @@
         state.sourceFileName = nameToUse;
         state.records = filtered.map((r, i) => normalizeRow(r, i));
         state.expandedIds = [];
-        state.noteOpenIds = [];
         render();
         await replaceAllRecordsInCloud(state.records, false);
         await pushMetaToCloud();
@@ -1381,7 +1483,6 @@
       if (!window.confirm(`確定要刪除地址「${target.address}」嗎？`)) return;
       state.records = state.records.filter(r => r.id !== id);
       state.expandedIds = state.expandedIds.filter(x => x !== id);
-      state.noteOpenIds = state.noteOpenIds.filter(x => x !== id);
       render();
       await deleteRecordFromCloud(id);
       showToast(`已刪除：${target.address}`);
@@ -1433,7 +1534,6 @@
 
       listEl.innerHTML = visible.map(r => {
         const isOpen = state.expandedIds.includes(r.id);
-        const isNoteOpen = state.noteOpenIds.includes(r.id);
         const hasNote = Boolean(String(r.note || '').trim());
         const isMulti = (r.zones || []).length > 1;
         const isSmall = isSmallOrderRecord(r);
@@ -1469,12 +1569,10 @@
               </select>
               <button type="button" class="mini-btn ok-btn ${r.done ? 'done' : ''}" data-action="done">OK</button>
               <button type="button" class="mini-btn" data-action="detail">${isOpen ? '關' : '詳'}</button>
-              <button type="button" class="mini-btn note-btn ${hasNote ? 'has-note' : ''} ${isNoteOpen ? 'active' : ''}" data-action="noteToggle">註</button>
+              <button type="button" class="mini-btn note-btn ${hasNote ? 'has-note' : ''}" data-action="noteModal">註</button>
               <button type="button" class="mini-btn del-btn" data-action="delete" title="刪除這筆地址">刪</button>
             </div>
-            <div class="note-box ${isNoteOpen ? 'open' : ''}">
-              <input type="text" class="quick-note-input" data-action="quickNote" placeholder="輸入備註..." value="${escapeHtml(r.note ?? '')}" aria-label="備註" />
-            </div>
+            ${hasNote ? `<div class="note-preview">備註：${escapeHtml(r.note)}</div>` : ''}
             <div class="details ${isOpen ? 'open' : ''}">
               <div class="details-row">
                 <span>姓名：${escapeHtml(r.name || '-')}</span>
@@ -1495,12 +1593,46 @@
       }).join('');
     }
 
-    function buildPrintMarkup() {
+    function getExportableZoneKeys() {
+      const extras = [];
+      state.records.forEach(r => {
+        const z = r.manualZone || (r.zones && r.zones[0]) || '未分類';
+        if (!ZONES.includes(z) && !extras.includes(z)) extras.push(z);
+      });
+      return [...ZONES, ...extras];
+    }
+
+    function renderExportZoneChecklist() {
+      const keys = getExportableZoneKeys();
+      const validSelected = selectedExportZones.filter(k => keys.includes(k));
+      selectedExportZones = validSelected;
+      document.getElementById('exportZoneChecklist').innerHTML = keys.map(k => {
+        const count = state.records.filter(r => (r.manualZone || (r.zones && r.zones[0]) || '未分類') === k).length;
+        const checked = selectedExportZones.includes(k) ? 'checked' : '';
+        const label = ZONE_LABELS[k] || k;
+        return `
+          <label class="zone-check-label">
+            <input type="checkbox" class="export-zone-cb" value="${escapeHtml(k)}" ${checked} />
+            <span>${escapeHtml(label)}（${count}）</span>
+          </label>
+        `;
+      }).join('');
+    }
+
+    function syncSelectedExportZonesFromDom() {
+      selectedExportZones = Array.from(document.querySelectorAll('.export-zone-cb:checked')).map(el => el.value);
+    }
+
+    function buildPrintMarkup(zoneKeys = selectedExportZones) {
+      const keys = Array.isArray(zoneKeys) && zoneKeys.length ? zoneKeys : DEFAULT_PRINT_ZONE_KEYS;
       const today = getTodayIsoDate();
       const fileLabel = state.sourceFileName ? ` · ${state.sourceFileName}` : '';
-      const colsHtml = PRINT_ZONES.map(pz => {
+      const colsClass = keys.length === 1 ? 'print-cols cols-1' : keys.length === 2 ? 'print-cols cols-2' : 'print-cols';
+
+      const colsHtml = keys.map(key => {
+        const label = ZONE_LABELS[key] || key;
         const items = sortRecords(
-          state.records.filter(r => (r.manualZone || (r.zones && r.zones[0])) === pz.key),
+          state.records.filter(r => (r.manualZone || (r.zones && r.zones[0]) || '未分類') === key),
           state.sortMode
         );
         const rowsHtml = items.length
@@ -1515,29 +1647,47 @@
               `;
             }).join('')
           : `<div class="print-item">無資料</div>`;
-        return `<div class="print-col"><div class="print-col-head">${pz.label}（${items.length}）</div>${rowsHtml}</div>`;
+        return `<div class="print-col"><div class="print-col-head">${escapeHtml(label)}（${items.length}）</div>${rowsHtml}</div>`;
       }).join('');
 
       const noteHtml = state.pdfNote
         ? `<div class="print-note-box"><div class="print-note-head">備註</div><div class="print-note-content">${escapeHtml(state.pdfNote)}</div></div>`
         : '';
 
-      return `<div class="print-title">清運路線表（${today}${escapeHtml(fileLabel)}）</div><div class="print-cols">${colsHtml}</div>${noteHtml}`;
+      return `<div class="print-title">清運路線表（${today}${escapeHtml(fileLabel)}）</div><div class="${colsClass}">${colsHtml}</div>${noteHtml}`;
     }
 
-    function buildStandalonePrintHtml() {
-      const body = buildPrintMarkup();
+    function buildStandalonePrintHtml(zoneKeys) {
+      const colsCount = Math.max(1, Math.min(3, zoneKeys.length));
+      const body = buildPrintMarkup(zoneKeys);
       const docTitle = escapeHtml(getPrintTitle());
-      return `<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="UTF-8" /><title>${docTitle}</title><style>@page{size:A4 landscape;margin:8mm;}body{font-family:"Noto Sans TC",sans-serif;margin:0;padding:8mm;color:#161b22;}.print-title{font-size:13pt;font-weight:700;margin:0 0 8px 0;}.print-cols{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;align-items:start;}.print-col{border:1px solid #475569;border-radius:4px;padding:6px;break-inside:avoid;}.print-col-head{font-size:11pt;font-weight:700;padding:3px 6px;margin-bottom:5px;background:#e2e8f0;border-radius:3px;}.print-item{font-size:9.5pt;line-height:1.35;padding:3px 4px;border-bottom:1px dashed #cbd5e1;border-left:3px solid transparent;word-break:break-word;font-weight:600;}.print-item:last-child{border-bottom:none;}.print-prio{display:inline-block;min-width:18px;text-align:center;font-weight:700;margin-right:4px;border:1px solid #64748b;border-radius:2px;padding:0 2px;color:#161b22;background:#fff;}.print-note-inline{display:block;font-size:8.5pt;color:#475569;font-weight:400;padding-left:24px;}.print-done{text-decoration:line-through;text-decoration-thickness:2px;opacity:.72;}.print-note-box{margin-top:8px;border:1px solid #475569;border-radius:4px;padding:6px 8px;background:#f8fafc;break-inside:avoid;}.print-note-head{font-size:10pt;font-weight:700;margin-bottom:3px;}.print-note-content{font-size:9.5pt;line-height:1.4;white-space:pre-wrap;word-break:break-word;}.no-print{margin-bottom:10px;}@media print{.no-print{display:none;}body{padding:0;}}</style></head><body><div class="no-print"><button onclick="window.print()">列印 / 另存為 PDF</button></div>${body}</body></html>`;
+      return `<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="UTF-8" /><title>${docTitle}</title><style>@page{size:A4 landscape;margin:8mm;}body{font-family:"Noto Sans TC",sans-serif;margin:0;padding:8mm;color:#161b22;}.print-title{font-size:13pt;font-weight:700;margin:0 0 8px 0;}.print-cols{display:grid;grid-template-columns:repeat(${colsCount},1fr);gap:8px;align-items:start;}.print-col{border:1px solid #475569;border-radius:4px;padding:6px;break-inside:avoid;}.print-col-head{font-size:11pt;font-weight:700;padding:3px 6px;margin-bottom:5px;background:#e2e8f0;border-radius:3px;}.print-item{font-size:9.5pt;line-height:1.35;padding:3px 4px;border-bottom:1px dashed #cbd5e1;border-left:3px solid transparent;word-break:break-word;font-weight:600;}.print-item:last-child{border-bottom:none;}.print-prio{display:inline-block;min-width:18px;text-align:center;font-weight:700;margin-right:4px;border:1px solid #64748b;border-radius:2px;padding:0 2px;color:#161b22;background:#fff;}.print-note-inline{display:block;font-size:8.5pt;color:#475569;font-weight:400;padding-left:24px;}.print-done{text-decoration:line-through;text-decoration-thickness:2px;opacity:.72;}.print-note-box{margin-top:8px;border:1px solid #475569;border-radius:4px;padding:6px 8px;background:#f8fafc;break-inside:avoid;}.print-note-head{font-size:10pt;font-weight:700;margin-bottom:3px;}.print-note-content{font-size:9.5pt;line-height:1.4;white-space:pre-wrap;word-break:break-word;}.no-print{margin-bottom:10px;}@media print{.no-print{display:none;}body{padding:0;}}</style></head><body><div class="no-print"><button onclick="window.print()">列印 / 另存為 PDF</button></div>${body}</body></html>`;
     }
 
-    function openPrintTab() {
-      const html = buildStandalonePrintHtml();
+    function openPrintTab(zoneKeys) {
+      const html = buildStandalonePrintHtml(zoneKeys);
       const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
       const url = URL.createObjectURL(blob);
       const win = window.open(url, '_blank', 'noopener,noreferrer');
       if (!win) showToast('瀏覽器擋住開新分頁，請改用獨立網頁開啟');
       setTimeout(() => URL.revokeObjectURL(url), 15000);
+    }
+
+    async function exportAsJpg(zoneKeys) {
+      if (typeof html2canvas !== 'function') return showToast('JPG 匯出元件尚未載入');
+      const stage = document.getElementById('jpgStage');
+      stage.innerHTML = buildPrintMarkup(zoneKeys);
+      showToast('正在產生 JPG 圖檔...');
+      try {
+        const canvas = await html2canvas(stage, { scale: 2, backgroundColor: '#ffffff', useCORS: true });
+        const link = document.createElement('a');
+        link.download = `${getPrintTitle()}_${zoneKeys.join('-')}.jpg`;
+        link.href = canvas.toDataURL('image/jpeg', 0.9);
+        link.click();
+        showToast('已下載 JPG 圖檔');
+      } catch (e) {
+        showToast('JPG 匯出失敗，請改用列印存 PDF');
+      }
     }
 
     function renderColorSwatches() {
@@ -1551,8 +1701,50 @@
       syncHeaderButtons();
       renderTabs();
       renderList();
-      document.getElementById('printSheet').innerHTML = buildPrintMarkup();
+      const activeExportKeys = selectedExportZones.length ? selectedExportZones : DEFAULT_PRINT_ZONE_KEYS;
+      document.getElementById('printSheet').innerHTML = buildPrintMarkup(activeExportKeys);
     }
+
+    function openRowNoteModal(rec) {
+      editingRowNoteId = rec.id;
+      document.getElementById('rowNoteModalTitle').textContent = `編輯備註（${rec.manualZone || ''} · ${rec.address || ''}）`;
+      document.getElementById('rowNoteTextarea').value = rec.note || '';
+      document.getElementById('rowNoteModal').classList.add('open');
+      setTimeout(() => document.getElementById('rowNoteTextarea').focus(), 30);
+    }
+
+    function closeRowNoteModal(flushPending = true) {
+      document.getElementById('rowNoteModal').classList.remove('open');
+      editingRowNoteId = null;
+      if (flushPending && pendingRemoteRecords) {
+        state.records = pendingRemoteRecords;
+        pendingRemoteRecords = null;
+        saveLocalCache();
+        render();
+      }
+    }
+
+    document.getElementById('cancelRowNoteBtn').addEventListener('click', () => closeRowNoteModal(true));
+    document.getElementById('saveRowNoteBtn').addEventListener('click', async () => {
+      if (!editingRowNoteId) return;
+      const id = editingRowNoteId;
+      const nextNote = document.getElementById('rowNoteTextarea').value;
+      closeRowNoteModal(false);
+
+      const rec = state.records.find(r => r.id === id);
+      if (rec) rec.note = nextNote;
+      render();
+      await patchRecordToCloud(id, { note: nextNote });
+
+      if (pendingRemoteRecords) {
+        const merged = pendingRemoteRecords.map(r => r.id === id ? { ...r, note: nextNote } : r);
+        pendingRemoteRecords = null;
+        state.records = merged;
+        saveLocalCache();
+        render();
+      }
+      showToast('已儲存並同步備註');
+    });
 
     const recordListEl = document.getElementById('recordList');
     recordListEl.addEventListener('dragstart', (e) => {
@@ -1677,8 +1869,9 @@
         zones: matched,
         manualZone: zoneChoice === 'AUTO' ? matched[0] : zoneChoice,
         color: newSelectedColor === COLORS[0].value ? roadStyle.text : newSelectedColor,
-        strikeColor: STRIKE_COLORS[0].value,
+        strikeColor: getDeviceStrikeColor(),
         done: false,
+        doneByDevice: '',
         priority: prioRaw === '' ? '' : Math.max(1, parseInt(prioRaw, 10) || ''),
         isManual: true,
         rawIndex: maxIdx + 1
@@ -1710,15 +1903,49 @@
       showToast('已清除備註');
     });
 
-    document.getElementById('exportPdfBtn').addEventListener('click', () => {
-      if (!state.records.length) return showToast('目前沒有資料可匯出');
-      const markup = buildPrintMarkup();
+    function refreshExportPreview() {
+      syncSelectedExportZonesFromDom();
+      const keys = selectedExportZones.length ? selectedExportZones : DEFAULT_PRINT_ZONE_KEYS;
+      const markup = buildPrintMarkup(keys);
       document.getElementById('printSheet').innerHTML = markup;
       document.getElementById('fallbackPrintBody').innerHTML = markup;
+    }
+
+    document.getElementById('exportPdfBtn').addEventListener('click', () => {
+      if (!state.records.length) return showToast('目前沒有資料可匯出');
+      selectedExportZones = DEFAULT_PRINT_ZONE_KEYS.slice();
+      renderExportZoneChecklist();
+      refreshExportPreview();
       document.getElementById('printFallbackModal').classList.add('open');
     });
+
+    document.getElementById('exportZoneChecklist').addEventListener('change', refreshExportPreview);
+    document.getElementById('presetThreeZonesBtn').addEventListener('click', () => {
+      selectedExportZones = DEFAULT_PRINT_ZONE_KEYS.slice();
+      renderExportZoneChecklist();
+      refreshExportPreview();
+    });
+    document.getElementById('selectAllExportZonesBtn').addEventListener('click', () => {
+      selectedExportZones = getExportableZoneKeys();
+      renderExportZoneChecklist();
+      refreshExportPreview();
+    });
+    document.getElementById('clearExportZonesBtn').addEventListener('click', () => {
+      selectedExportZones = [];
+      renderExportZoneChecklist();
+      document.getElementById('fallbackPrintBody').innerHTML = `<div class="empty">請至少勾選 1 個分區</div>`;
+    });
+
+    document.getElementById('exportJpgBtn').addEventListener('click', async () => {
+      syncSelectedExportZonesFromDom();
+      if (!selectedExportZones.length) return showToast('請至少勾選 1 個分區');
+      await exportAsJpg(selectedExportZones);
+    });
+
     document.getElementById('confirmPrintBtn').addEventListener('click', () => {
-      const markup = buildPrintMarkup();
+      syncSelectedExportZonesFromDom();
+      if (!selectedExportZones.length) return showToast('請至少勾選 1 個分區');
+      const markup = buildPrintMarkup(selectedExportZones);
       document.getElementById('printSheet').innerHTML = markup;
       if (window.self !== window.top) return showToast('內嵌框無法直接列印，請改按「開新分頁列印」');
       const prevTitle = document.title;
@@ -1728,8 +1955,10 @@
       try { window.print(); } catch (e) { restore(); } finally { setTimeout(restore, 1500); }
     });
     document.getElementById('openPrintTabBtn').addEventListener('click', () => {
-      document.getElementById('printSheet').innerHTML = buildPrintMarkup();
-      openPrintTab();
+      syncSelectedExportZonesFromDom();
+      if (!selectedExportZones.length) return showToast('請至少勾選 1 個分區');
+      document.getElementById('printSheet').innerHTML = buildPrintMarkup(selectedExportZones);
+      openPrintTab(selectedExportZones);
     });
 
     document.getElementById('toggleRowActionsBtn').addEventListener('click', async () => {
@@ -1788,20 +2017,6 @@
       render();
     });
 
-    let noteTimer = null;
-    recordListEl.addEventListener('input', (e) => {
-      if (e.target.getAttribute('data-action') !== 'quickNote') return;
-      const card = e.target.closest('.row-card');
-      const rec = state.records.find(r => r.id === card?.getAttribute('data-id'));
-      if (!rec) return;
-      rec.note = e.target.value;
-      const noteBtn = card.querySelector('[data-action="noteToggle"]');
-      if (noteBtn) noteBtn.classList.toggle('has-note', Boolean(rec.note.trim()));
-      document.getElementById('printSheet').innerHTML = buildPrintMarkup();
-      clearTimeout(noteTimer);
-      noteTimer = setTimeout(() => patchRecordToCloud(rec.id, { note: rec.note }), 350);
-    });
-
     recordListEl.addEventListener('click', async (e) => {
       const card = e.target.closest('.row-card');
       const rec = state.records.find(r => r.id === card?.getAttribute('data-id'));
@@ -1809,18 +2024,22 @@
       const action = e.target.getAttribute('data-action');
       if (action === 'done') {
         rec.done = !rec.done;
+        const patch = { done: rec.done };
+        if (rec.done) {
+          rec.strikeColor = getDeviceStrikeColor();
+          rec.doneByDevice = getDeviceId();
+          patch.strikeColor = rec.strikeColor;
+          patch.doneByDevice = rec.doneByDevice;
+        }
         render();
-        await patchRecordToCloud(rec.id, { done: rec.done });
+        await patchRecordToCloud(rec.id, patch);
       } else if (action === 'detail') {
         state.expandedIds = state.expandedIds.includes(rec.id)
           ? state.expandedIds.filter(x => x !== rec.id)
           : [...state.expandedIds, rec.id];
         render();
-      } else if (action === 'noteToggle') {
-        state.noteOpenIds = state.noteOpenIds.includes(rec.id)
-          ? state.noteOpenIds.filter(x => x !== rec.id)
-          : [...state.noteOpenIds, rec.id];
-        render();
+      } else if (action === 'noteModal') {
+        openRowNoteModal(rec);
       } else if (action === 'delete') {
         await deleteRecordById(rec.id);
       }
