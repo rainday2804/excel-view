@@ -1220,11 +1220,11 @@
         setSyncPill(`離線/本機 · ${roomId}`, 'err');
       });
 
-      unsubRules = onSnapshot(roomDocRef('rules', 'current'), (snap) => {
-        if (snap.exists() && snap.data().rules) {
-          state.rules = { ...cloneRules(EMPTY_RULES), ...snap.data().rules };
-          saveLocalCache();
-          if (!editingRowNoteId) render();
+      unsubRules = onSnapshot(doc(db, 'config', 'rules'), (snap) => {
+  if (snap.exists() && snap.data().rules) {
+    state.rules = { ...cloneRules(EMPTY_RULES), ...snap.data().rules };
+    saveLocalCache();
+    if (!editingRowNoteId) render();
         }
       });
 
