@@ -32,6 +32,22 @@
     button.primary { background: #1d4ed8; border-color: #1d4ed8; color: #fff; }
     .status { font-size: 13px; color: #475569; font-weight: 600; }
     .hint { font-size: 12.5px; color: #5c6675; margin: 0; }
+    .locked-panel {
+      text-align: center;
+      padding: 28px 16px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+    .lock-form {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      justify-content: center;
+      align-items: center;
+    }
+    .hidden { display: none !important; }
   </style>
 </head>
 <body>
@@ -44,18 +60,30 @@
       <div class="row">
         <label>房間代碼：<input id="roomInput" type="text" /></label>
         <button id="connectBtn" type="button">切換房間</button>
-        <span class="status" id="statusText">連線中...</span>
+        <span class="status" id="statusText">已鎖定</span>
       </div>
-      <p class="hint">每行一條關鍵字或正則表達式；若你原本有單雙號／門牌限制，請保留該行正則。</p>
     </div>
 
-    <div class="card" id="rulesEditor"></div>
+    <!-- 密碼鎖定畫面 -->
+    <div class="card locked-panel" id="lockCard">
+      <strong>請輸入維護頁密碼以解鎖</strong>
+      <p class="hint">此鎖定用於防止外勤或誤觸修改分區規則。</p>
+      <form class="lock-form" id="unlockForm">
+        <input id="passInput" type="password" inputmode="numeric" autocomplete="off" placeholder="輸入密碼" />
+        <button type="submit" class="primary">解鎖</button>
+      </form>
+      <div class="status" id="lockMsg" style="color:#b91c1c;"></div>
+    </div>
 
-    <div class="card">
+    <!-- 解鎖後才顯示的編輯區 -->
+    <div class="card hidden" id="rulesEditor"></div>
+
+    <div class="card hidden" id="actionsCard">
       <div class="btns">
         <button id="saveRulesBtn" type="button" class="primary">儲存規則到雲端</button>
         <button id="reclassifyBtn" type="button">儲存並重新分區目前房間資料</button>
         <button id="resetBtn" type="button">還原原始完整規則</button>
+        <button id="lockNowBtn" type="button">重新上鎖</button>
       </div>
     </div>
   </div>
@@ -77,9 +105,10 @@
     };
 
     const STORAGE_KEY = "route_zone_simple_pdf_v9";
+    const UNLOCK_KEY = `${STORAGE_KEY}_rules_unlocked`;
+    const RULE_PASSCODE = "0367";
     const ZONES = ["367", "62", "康寧區", "橫科區"];
 
-    // 沿用原本 route-sync.html 的完整規則（含門牌號段限制）
     const DEFAULT_RULES = {
       "367": [
         "樟樹一路", "樟樹二路", "工建路", "山光路", "大同路一段", "光復街", "同興路",
@@ -109,6 +138,7 @@
     let roomId = (params.get("room") || localStorage.getItem(`${STORAGE_KEY}_room`) || "xizhi-default").trim();
     let rules = JSON.parse(JSON.stringify(DEFAULT_RULES));
     let unsub = null;
+    let isUnlocked = sessionStorage.getItem(UNLOCK_KEY) === "1";
 
     const app = initializeApp(firebaseConfig);
     const db = getFirestore(app);
@@ -116,10 +146,29 @@
     const roomInput = document.getElementById("roomInput");
     const statusText = document.getElementById("statusText");
     const editorEl = document.getElementById("rulesEditor");
+    const lockCard = document.getElementById("lockCard");
+    const actionsCard = document.getElementById("actionsCard");
+    const lockMsg = document.getElementById("lockMsg");
     const backLink = document.getElementById("backIndexLink");
 
     function updateBackLink() {
       backLink.href = `./index.html?room=${encodeURIComponent(roomId)}`;
+    }
+
+    function applyLockState() {
+      lockCard.classList.toggle("hidden", isUnlocked);
+      editorEl.classList.toggle("hidden", !isUnlocked);
+      actionsCard.classList.toggle("hidden", !isUnlocked);
+      if (isUnlocked) {
+        renderEditor();
+        bindRoom();
+      } else {
+        if (unsub) {
+          unsub();
+          unsub = null;
+        }
+        statusText.textContent = `已鎖定 · ${roomId}`;
+      }
     }
 
     function renderEditor() {
@@ -155,6 +204,7 @@
     }
 
     function bindRoom() {
+      if (!isUnlocked) return;
       if (unsub) unsub();
       roomInput.value = roomId;
       updateBackLink();
@@ -180,6 +230,26 @@
       statusText.textContent = `已儲存 · ${roomId}`;
     }
 
+    document.getElementById("unlockForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const val = document.getElementById("passInput").value.trim();
+      if (val === RULE_PASSCODE) {
+        isUnlocked = true;
+        sessionStorage.setItem(UNLOCK_KEY, "1");
+        lockMsg.textContent = "";
+        document.getElementById("passInput").value = "";
+        applyLockState();
+      } else {
+        lockMsg.textContent = "密碼錯誤，請重新輸入。";
+      }
+    });
+
+    document.getElementById("lockNowBtn").addEventListener("click", () => {
+      isUnlocked = false;
+      sessionStorage.removeItem(UNLOCK_KEY);
+      applyLockState();
+    });
+
     document.getElementById("connectBtn").addEventListener("click", () => {
       const next = roomInput.value.trim();
       if (!next) return;
@@ -188,7 +258,9 @@
       const url = new URL(location.href);
       url.searchParams.set("room", roomId);
       history.replaceState({}, "", url);
-      bindRoom();
+      updateBackLink();
+      if (isUnlocked) bindRoom();
+      else statusText.textContent = `已鎖定 · ${roomId}`;
     });
 
     document.getElementById("saveRulesBtn").addEventListener("click", async () => {
@@ -214,8 +286,9 @@
       renderEditor();
     });
 
-    renderEditor();
-    bindRoom();
+    roomInput.value = roomId;
+    updateBackLink();
+    applyLockState();
   </script>
 </body>
 </html>
