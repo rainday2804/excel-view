@@ -1213,7 +1213,7 @@
         if (snap.exists()) {
           const m = snap.data();
           if (m.sortMode) state.sortMode = m.sortMode;
-          if (typeof m.hideRowActions === 'boolean') state.hideRowActions = m.hideRowActions;
+          // 刪掉這行：if (typeof m.hideRowActions === 'boolean') state.hideRowActions = m.hideRowActions;
           if (typeof m.sourceFileName === 'string') state.sourceFileName = m.sourceFileName;
           if (typeof m.pdfNote === 'string') state.pdfNote = m.pdfNote;
           saveLocalCache();
@@ -1906,10 +1906,11 @@
       openPrintTab(selectedExportZones);
     });
 
-    document.getElementById('toggleRowActionsBtn').addEventListener('click', async () => {
+    document.getElementById('toggleRowActionsBtn').addEventListener('click',() => {
       state.hideRowActions = !state.hideRowActions;
       syncHeaderButtons();
-      await pushMetaToCloud();
+      //await pushMetaToCloud();換成saveLocalCache();，（也可以順便拿掉 async）
+      saveLocalCache();
       showToast(state.hideRowActions ? '已隱藏每筆選項' : '已顯示每筆選項');
     });
 
