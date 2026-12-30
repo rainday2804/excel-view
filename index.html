@@ -1127,7 +1127,7 @@
       try {
         await setDoc(roomDocRef('meta', 'current'), {
           sortMode: state.sortMode,
-          hideRowActions: state.hideRowActions,
+          // 刪掉這行hideRowActions: state.hideRowActions,
           sourceFileName: state.sourceFileName,
           pdfNote: state.pdfNote,
           updatedAt: Date.now()
