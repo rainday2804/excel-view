@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>清運分區規則維護頁</title>
+  <title>全域分區規則維護頁</title>
   <style>
     body {
       margin: 0;
@@ -54,17 +54,15 @@
   <div class="wrap">
     <div class="card">
       <div class="row">
-        <strong>分區規則維護頁（含門牌號段／正則限制）</strong>
+        <strong>全域分區規則維護頁（所有房間共用）</strong>
         <a class="btn" id="backIndexLink" href="./index.html">← 回主頁</a>
       </div>
       <div class="row">
-        <label>房間代碼：<input id="roomInput" type="text" /></label>
-        <button id="connectBtn" type="button">切換房間</button>
         <span class="status" id="statusText">已鎖定</span>
+        <span class="hint">儲存後會同步至所有房間（路徑：config/rules）</span>
       </div>
     </div>
 
-    <!-- 密碼鎖定畫面 -->
     <div class="card locked-panel" id="lockCard">
       <strong>請輸入維護頁密碼以解鎖</strong>
       <p class="hint">此鎖定用於防止外勤或誤觸修改分區規則。</p>
@@ -75,13 +73,15 @@
       <div class="status" id="lockMsg" style="color:#b91c1c;"></div>
     </div>
 
-    <!-- 解鎖後才顯示的編輯區 -->
     <div class="card hidden" id="rulesEditor"></div>
 
     <div class="card hidden" id="actionsCard">
+      <div class="row" style="justify-content:flex-start;">
+        <label>指定重算房間：<input id="recalcRoomInput" type="text" placeholder="例如：xizhi-2026-1230" /></label>
+        <button id="reclassifyBtn" type="button">儲存並重新分區該房間</button>
+      </div>
       <div class="btns">
-        <button id="saveRulesBtn" type="button" class="primary">儲存規則到雲端</button>
-        <button id="reclassifyBtn" type="button">儲存並重新分區目前房間資料</button>
+        <button id="saveRulesBtn" type="button" class="primary">儲存全域規則到雲端</button>
         <button id="resetBtn" type="button">還原原始完整規則</button>
         <button id="lockNowBtn" type="button">重新上鎖</button>
       </div>
@@ -135,41 +135,22 @@
     };
 
     const params = new URLSearchParams(location.search);
-    let roomId = (params.get("room") || localStorage.getItem(`${STORAGE_KEY}_room`) || "xizhi-default").trim();
+    const initialRoom = (params.get("room") || localStorage.getItem(`${STORAGE_KEY}_room`) || "xizhi-default").trim();
+
     let rules = JSON.parse(JSON.stringify(DEFAULT_RULES));
     let unsub = null;
     let isUnlocked = sessionStorage.getItem(UNLOCK_KEY) === "1";
 
     const app = initializeApp(firebaseConfig);
     const db = getFirestore(app);
+    const globalRulesRef = doc(db, "config", "rules");
 
-    const roomInput = document.getElementById("roomInput");
     const statusText = document.getElementById("statusText");
     const editorEl = document.getElementById("rulesEditor");
     const lockCard = document.getElementById("lockCard");
     const actionsCard = document.getElementById("actionsCard");
     const lockMsg = document.getElementById("lockMsg");
-    const backLink = document.getElementById("backIndexLink");
-
-    function updateBackLink() {
-      backLink.href = `./index.html?room=${encodeURIComponent(roomId)}`;
-    }
-
-    function applyLockState() {
-      lockCard.classList.toggle("hidden", isUnlocked);
-      editorEl.classList.toggle("hidden", !isUnlocked);
-      actionsCard.classList.toggle("hidden", !isUnlocked);
-      if (isUnlocked) {
-        renderEditor();
-        bindRoom();
-      } else {
-        if (unsub) {
-          unsub();
-          unsub = null;
-        }
-        statusText.textContent = `已鎖定 · ${roomId}`;
-      }
-    }
+    const recalcRoomInput = document.getElementById("recalcRoomInput");
 
     function renderEditor() {
       editorEl.innerHTML = ZONES.map(z => `
@@ -203,31 +184,38 @@
       return matched.length ? matched : ["未分類"];
     }
 
-    function bindRoom() {
+    function bindGlobalRules() {
       if (!isUnlocked) return;
       if (unsub) unsub();
-      roomInput.value = roomId;
-      updateBackLink();
-      statusText.textContent = `連線中 · ${roomId}`;
-      const ref = doc(db, "rooms", roomId, "rules", "current");
-      unsub = onSnapshot(ref, (snap) => {
-        statusText.textContent = `已連線 · ${roomId}`;
+      statusText.textContent = "連線中 · 全域規則";
+      unsub = onSnapshot(globalRulesRef, (snap) => {
+        statusText.textContent = "已連線 · 全域規則";
         if (snap.exists() && snap.data().rules) {
           rules = { ...JSON.parse(JSON.stringify(DEFAULT_RULES)), ...snap.data().rules };
           renderEditor();
         }
       }, () => {
-        statusText.textContent = `讀取失敗 · ${roomId}`;
+        statusText.textContent = "讀取失敗 · 全域規則";
       });
     }
 
-    async function saveRulesOnly() {
+    function applyLockState() {
+      lockCard.classList.toggle("hidden", isUnlocked);
+      editorEl.classList.toggle("hidden", !isUnlocked);
+      actionsCard.classList.toggle("hidden", !isUnlocked);
+      if (isUnlocked) {
+        renderEditor();
+        bindGlobalRules();
+      } else {
+        if (unsub) { unsub(); unsub = null; }
+        statusText.textContent = "已鎖定";
+      }
+    }
+
+    async function saveGlobalRules() {
       rules = collectRulesFromEditor();
-      await setDoc(doc(db, "rooms", roomId, "rules", "current"), {
-        rules,
-        updatedAt: Date.now()
-      }, { merge: true });
-      statusText.textContent = `已儲存 · ${roomId}`;
+      await setDoc(globalRulesRef, { rules, updatedAt: Date.now() }, { merge: true });
+      statusText.textContent = "已儲存 · 全域規則";
     }
 
     document.getElementById("unlockForm").addEventListener("submit", (e) => {
@@ -250,27 +238,16 @@
       applyLockState();
     });
 
-    document.getElementById("connectBtn").addEventListener("click", () => {
-      const next = roomInput.value.trim();
-      if (!next) return;
-      roomId = next;
-      localStorage.setItem(`${STORAGE_KEY}_room`, roomId);
-      const url = new URL(location.href);
-      url.searchParams.set("room", roomId);
-      history.replaceState({}, "", url);
-      updateBackLink();
-      if (isUnlocked) bindRoom();
-      else statusText.textContent = `已鎖定 · ${roomId}`;
-    });
-
     document.getElementById("saveRulesBtn").addEventListener("click", async () => {
-      await saveRulesOnly();
-      alert("規則已儲存到雲端");
+      await saveGlobalRules();
+      alert("全域規則已儲存，所有房間都會同步");
     });
 
     document.getElementById("reclassifyBtn").addEventListener("click", async () => {
-      await saveRulesOnly();
-      const snap = await getDocs(collection(db, "rooms", roomId, "records"));
+      const targetRoom = recalcRoomInput.value.trim();
+      if (!targetRoom) return alert("請先輸入要重新分區的房間代碼");
+      await saveGlobalRules();
+      const snap = await getDocs(collection(db, "rooms", targetRoom, "records"));
       const batch = writeBatch(db);
       snap.forEach(d => {
         const data = d.data();
@@ -278,7 +255,7 @@
         batch.update(d.ref, { zones, manualZone: zones[0] });
       });
       await batch.commit();
-      alert(`已重新分區 ${snap.size} 筆資料`);
+      alert(`已套用全域規則並重新分區 ${targetRoom}（${snap.size} 筆）`);
     });
 
     document.getElementById("resetBtn").addEventListener("click", () => {
@@ -286,8 +263,8 @@
       renderEditor();
     });
 
-    roomInput.value = roomId;
-    updateBackLink();
+    recalcRoomInput.value = initialRoom;
+    document.getElementById("backIndexLink").href = `./index.html?room=${encodeURIComponent(initialRoom)}`;
     applyLockState();
   </script>
 </body>
